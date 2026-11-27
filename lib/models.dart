@@ -1,3 +1,5 @@
+import 'language.dart';
+
 /// A song from a playlist or Liked Songs.
 class Track {
   final String uri;
@@ -38,6 +40,9 @@ class Track {
 
   bool get hasArtist => artists.any((a) => a.trim().isNotEmpty && a != unknownArtist);
   bool get hasAlbum => album.trim().isNotEmpty;
+
+  /// Writing systems used in the song's name, artists and album.
+  Set<Script> get scripts => detectScripts('$name ${artists.join(' ')} $album');
 
   Map<String, dynamic> toCache() => {
         'u': uri, 'n': name, 'a': artists, 'al': album, 'y': year,

@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../models.dart';
-import '../game.dart';
+import '../language.dart';
 import 'device_picker.dart';
 import 'game_screen.dart';
 
@@ -23,9 +23,12 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
       await showDevicePicker(context);
       if (s.selectedDeviceId == null || !mounted) return;
     }
-    final session = GameSession(
-        playlist: s.selectedPlaylist!, tracks: s.tracks, advanced: s.advanced,
-        hardcore: s.hardcoreRules);
+    final session = s.newGame();
+    if (session.order.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No songs left to play. Check your language settings.')));
+      return;
+    }
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => GameScreen(session: session)));
   }
 
@@ -86,6 +89,16 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                       onChanged: (v) => s.setHardcore(on: v),
                     ),
                     if (s.hardcore) const _HardcoreSettings(),
+                    ListTile(
+                      leading: const Icon(Icons.translate),
+                      title: const Text('Languages not scored'),
+                      subtitle: Text(s.excludedScripts.isEmpty
+                          ? 'None. Tap to leave out songs you can\'t read'
+                          : '${s.excludedScripts.map((e) => e.short).join(', ')}'
+                              ' · ${s.skipExcluded ? 'skipped' : 'played, not scored'}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => showDialog(context: context, builder: (_) => const _LanguageDialog()),
+                    ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: SizedBox(
@@ -197,6 +210,91 @@ class _HardcoreSettings extends StatelessWidget {
           onChanged: (v) => s.setHardcore(superHardOn: v),
         ),
       ]),
+    );
+  }
+}
+
+class _LanguageDialog extends StatefulWidget {
+  const _LanguageDialog();
+
+  @override
+  State<_LanguageDialog> createState() => _LanguageDialogState();
+}
+
+class _LanguageDialogState extends State<_LanguageDialog> {
+  late Set<Script> _picked;
+  late bool _skip;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = context.read<AppState>();
+    _picked = Set.of(s.excludedScripts);
+    _skip = s.skipExcluded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<AppState>();
+    // How many songs in this playlist use each writing system.
+    final counts = <Script, int>{};
+    for (final t in s.tracks) {
+      for (final sc in t.scripts) {
+        counts[sc] = (counts[sc] ?? 0) + 1;
+      }
+    }
+    final order = [...Script.values]..sort((a, b) => (counts[b] ?? 0).compareTo(counts[a] ?? 0));
+    return AlertDialog(
+      title: const Text('Languages not scored'),
+      content: SizedBox(
+        width: 400,
+        child: ListView(shrinkWrap: true, children: [
+          const Text('Songs whose title, artist or album is written in these languages '
+              'won\'t be scored and never cause a hardcore penalty. Tip: for Japanese, '
+              'tick both Japanese and Chinese/Japanese characters. Romanised titles '
+              '(like "Sakura") can\'t be detected.'),
+          const SizedBox(height: 8),
+          for (final sc in order)
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: _picked.contains(sc),
+              title: Text(sc.label),
+              subtitle: Text('${counts[sc] ?? 0} songs in this playlist'),
+              onChanged: (v) => setState(() => v == true ? _picked.add(sc) : _picked.remove(sc)),
+            ),
+          const Divider(),
+          RadioGroup<bool>(
+            groupValue: _skip,
+            onChanged: (v) => setState(() => _skip = v ?? false),
+            child: const Column(children: [
+              RadioListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: false,
+                title: Text('Play them, but don\'t score them'),
+                subtitle: Text('Listen along and tap "Reveal" to learn them'),
+              ),
+              RadioListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: true,
+                title: Text('Skip them completely'),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            s.setLanguages(_picked, _skip);
+            Navigator.pop(context);
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

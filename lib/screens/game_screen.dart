@@ -315,11 +315,11 @@ class _GameScreenState extends State<GameScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.only(left: 8),
-                child: Text('${r.points} / ${r.maxPoints} this song',
+                child: Text(r.excluded ? 'not scored' : '${r.points} / ${r.maxPoints} this song',
                     style: Theme.of(context).textTheme.bodySmall),
               ),
             ]),
-            if (g.hardcore != null && !finished)
+            if (g.hardcore != null && !finished && !r.excluded)
               Center(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -341,8 +341,27 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
             const SizedBox(height: 12),
+            if (g.index > 0)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => showLastSong(context, g.rounds[g.rounds.length - 2]),
+                  icon: const Icon(Icons.history),
+                  label: const Text('View last song'),
+                ),
+              ),
             if (finished)
               _Answer(round: r)
+            else if (r.excluded)
+              Card(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: ListTile(
+                  leading: const Icon(Icons.translate),
+                  title: Text('${r.excludedLanguage} song: not scored'),
+                  subtitle: const Text('Just listen along. Tap "Reveal" to see what it is, '
+                      'or skip to the next song.'),
+                ),
+              )
             else ...[
               GuessField(
                 key: ValueKey('song${g.index}'),
@@ -397,7 +416,7 @@ class _GameScreenState extends State<GameScreen> {
               if (!finished) ...[
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: r.hintUsed ? null : () => setState(() => r.hintUsed = true),
+                    onPressed: r.hintUsed || r.excluded ? null : () => setState(() => r.hintUsed = true),
                     icon: const Icon(Icons.lightbulb_outline),
                     label: const Text('Hint'),
                   ),
@@ -407,7 +426,7 @@ class _GameScreenState extends State<GameScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _giveUp,
                     icon: const Icon(Icons.flag_outlined),
-                    label: const Text('Give up'),
+                    label: Text(r.excluded ? 'Reveal' : 'Give up'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -470,9 +489,29 @@ class _PenaltyBanner extends StatelessWidget {
 }
 
 /// The full answer, shown when you've got everything or given up.
+/// Bottom sheet with the song you just moved on from.
+void showLastSong(BuildContext context, GameRound round) {
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(children: [
+          CoverView(track: round.track, revealed: true, hint: false, size: 180),
+          const SizedBox(height: 8),
+          _Answer(round: round, past: true),
+        ]),
+      ),
+    ),
+  );
+}
+
 class _Answer extends StatelessWidget {
   final GameRound round;
-  const _Answer({required this.round});
+  final bool past;
+  const _Answer({required this.round, this.past = false});
 
   @override
   Widget build(BuildContext context) {
@@ -495,17 +534,21 @@ class _Answer extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(
-              round.outOfGuesses
+              round.excluded
+                  ? 'This was the song'
+                  : round.outOfGuesses
                   ? 'Out of guesses! Here\'s the answer'
                   : round.gaveUp
                       ? 'Here\'s the answer'
-                      : 'You got it!',
+                      : past
+                          ? 'Last song: ${round.points} / ${round.maxPoints}'
+                          : 'You got it!',
               style: tt.titleLarge),
           const SizedBox(height: 8),
-          row(Icons.music_note, 'Song', t.name, round.songOk),
-          row(Icons.person, 'Artist', round.askArtist ? t.artistText : '(unknown)',
+          row(Icons.music_note, 'Song', t.name, round.askSong ? round.songOk : null),
+          row(Icons.person, 'Artist', t.hasArtist ? t.artistText : '(unknown)',
               round.askArtist ? round.artistOk : null),
-          row(Icons.album, 'Album', round.askAlbum ? t.album : '(unknown)',
+          row(Icons.album, 'Album', t.hasAlbum ? t.album : '(unknown)',
               round.askAlbum ? round.albumOk : null),
           row(Icons.calendar_today, 'Year', t.year ?? '(unknown)',
               round.askYear ? round.yearPoints > 0 : null),

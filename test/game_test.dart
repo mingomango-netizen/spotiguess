@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spotiguess/game.dart';
+import 'package:spotiguess/language.dart';
 import 'package:spotiguess/models.dart';
 
 Track mk(String n, {List<String> a = const ['Artist'], String al = 'Album', String? y = '2000'}) =>
@@ -126,5 +127,37 @@ void main() {
     c.guess(Field.album, 'Album');
     c.giveUp();
     expect(c.current.penalty, false);
+  });
+
+  test('detects writing systems', () {
+    expect(detectScripts('さくら'), {Script.japanese});
+    expect(detectScripts('東京'), {Script.han});
+    expect(detectScripts('사랑'), {Script.korean});
+    expect(detectScripts('Кино'), {Script.cyrillic});
+    expect(detectScripts('Hello world'), isEmpty);
+  });
+
+  test('excluded language: song is played but not scored, and never penalised', () {
+    final g = GameSession(playlist: PlaylistInfo.liked, tracks: [mk('夜に駆ける', a: ['YOASOBI'])],
+        advanced: true, excludedScripts: {Script.japanese, Script.han},
+        hardcore: const HardcoreRules(maxWrongGuesses: 1, listenCap: Duration(minutes: 5)));
+    final r = g.current;
+    expect(r.excluded, true);
+    expect(r.maxPoints, 0);
+    expect(r.askYear, false);
+    expect(g.guess(Field.song, 'wrong'), GuessResult.alreadyDone);
+    g.giveUp();
+    expect(r.penalty, false);
+    expect(r.canMoveOn, true);
+    expect(g.unscored, 1);
+    expect(g.giveUps, 0);
+  });
+
+  test('excluded language can skip those songs completely', () {
+    final tracks = [mk('さくら'), mk('Plain')];
+    final g = GameSession(playlist: PlaylistInfo.liked, tracks: tracks, advanced: false,
+        excludedScripts: {Script.japanese}, skipExcluded: true);
+    expect(g.order.map((t) => t.name), ['Plain']);
+    expect(g.current.excluded, false);
   });
 }

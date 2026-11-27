@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'language.dart';
 import 'models.dart';
 
 String _norm(String s) => s.trim().toLowerCase();
@@ -72,12 +73,20 @@ class GameRound {
 
   bool get canMoveOn => !penalty || penaltyDone;
 
-  GameRound(this.track, {required this.askYear});
+  /// Set when the song is in a language you chose not to be scored on:
+  /// no questions, no points, no hardcore penalty. Holds the language name.
+  final String? excludedLanguage;
+
+  GameRound(this.track, {required bool askYear, this.excludedLanguage})
+      : askYear = askYear && excludedLanguage == null;
+
+  bool get excluded => excludedLanguage != null;
 
   /// Songs with no artist or album info (e.g. untagged files) skip that
   /// question: it's grayed out and doesn't count towards the score.
-  bool get askArtist => track.hasArtist;
-  bool get askAlbum => track.hasAlbum;
+  bool get askSong => !excluded;
+  bool get askArtist => !excluded && track.hasArtist;
+  bool get askAlbum => !excluded && track.hasAlbum;
 
   bool get yearDone => !askYear || yearGuess != null;
   bool get _artistDone => artistOk || !askArtist;
@@ -100,11 +109,11 @@ class GameRound {
 
   int get points => (songOk ? 1 : 0) + (artistOk ? 1 : 0) + (albumOk ? 1 : 0) + yearPoints;
 
-  int get maxPoints => 1 + (askArtist ? 1 : 0) + (askAlbum ? 1 : 0) + (askYear ? YearScoring.exactPoints : 0);
+  int get maxPoints => (askSong ? 1 : 0) + (askArtist ? 1 : 0) + (askAlbum ? 1 : 0) + (askYear ? YearScoring.exactPoints : 0);
 
   GuessResult guess(Field f, String value) {
     if (gaveUp || penalty || outOfGuesses || isDone(f)) return GuessResult.alreadyDone;
-    if ((f == Field.artist && !askArtist) || (f == Field.album && !askAlbum)) {
+    if (excluded || (f == Field.artist && !askArtist) || (f == Field.album && !askAlbum)) {
       return GuessResult.alreadyDone;
     }
     final v = _norm(value);
@@ -137,6 +146,11 @@ class GameSession {
   final bool advanced;
   final HardcoreRules? hardcore;
   final List<Track> order;
+
+  /// Languages you don't want to be scored on, and whether to skip those
+  /// songs completely (otherwise they play unscored).
+  final Set<Script> excludedScripts;
+  final bool skipExcluded;
   final List<GameRound> rounds = [];
   int index = 0;
 
@@ -145,8 +159,14 @@ class GameSession {
     required List<Track> tracks,
     required this.advanced,
     this.hardcore,
+    this.excludedScripts = const {},
+    this.skipExcluded = false,
     Random? random,
-  }) : order = (tracks.where((t) => t.isPlayable).toList()..shuffle(random)) {
+  }) : order = (tracks
+            .where((t) => t.isPlayable)
+            .where((t) => !skipExcluded || t.scripts.intersection(excludedScripts).isEmpty)
+            .toList()
+          ..shuffle(random)) {
     if (order.isNotEmpty) _startRound();
   }
 
@@ -155,7 +175,12 @@ class GameSession {
 
   void _startRound() {
     final t = order[index];
-    rounds.add(GameRound(t, askYear: advanced && t.year != null));
+    final hit = t.scripts.intersection(excludedScripts);
+    rounds.add(GameRound(t,
+        askYear: advanced && t.year != null,
+        excludedLanguage: hit.isEmpty
+            ? null
+            : (hit.toList()..sort((a, b) => a.index.compareTo(b.index))).first.short));
   }
 
   /// Makes a guess on the current song, applying hardcore rules.
@@ -186,7 +211,7 @@ class GameSession {
   }
 
   static bool _deservesPenalty(GameRound r, HardcoreRules h) =>
-      h.superHard ? !r.allRight : !r.anyCorrect;
+      r.excluded ? false : h.superHard ? !r.allRight : !r.anyCorrect;
 
   /// Moves to the next song. Returns false when the playlist is finished.
   bool next() {
@@ -199,7 +224,8 @@ class GameSession {
   int get totalPoints => rounds.fold(0, (s, r) => s + r.points);
   int get maxPoints => rounds.fold(0, (s, r) => s + r.maxPoints);
   int get hintsUsed => rounds.where((r) => r.hintUsed).length;
-  int get giveUps => rounds.where((r) => r.gaveUp).length;
+  int get giveUps => rounds.where((r) => r.gaveUp && !r.excluded).length;
+  int get unscored => rounds.where((r) => r.excluded).length;
   int get penalties => rounds.where((r) => r.penalty).length;
   int get perfectSongs => rounds.where((r) => r.perfect).length;
 }

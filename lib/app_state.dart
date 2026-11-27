@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'game.dart';
+import 'language.dart';
 import 'models.dart';
 import 'services/spotify_api.dart';
 import 'sources/files_source.dart';
@@ -98,6 +99,28 @@ class AppState extends ChangeNotifier {
   bool advanced = false;
   bool guideSeen = false;
 
+  /// Languages not scored, and whether those songs are skipped entirely.
+  Set<Script> excludedScripts = {};
+  bool skipExcluded = false;
+
+  Future<void> setLanguages(Set<Script> scripts, bool skip) async {
+    excludedScripts = scripts;
+    skipExcluded = skip;
+    notifyListeners();
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('excluded_scripts', scripts.map((e) => e.name).toList());
+    await p.setBool('skip_excluded', skip);
+  }
+
+  GameSession newGame() => GameSession(
+        playlist: selectedPlaylist!,
+        tracks: tracks,
+        advanced: advanced,
+        hardcore: hardcoreRules,
+        excludedScripts: excludedScripts,
+        skipExcluded: skipExcluded,
+      );
+
   /// Hardcore mode settings.
   bool hardcore = false;
   int hardcoreGuesses = 3;
@@ -159,6 +182,11 @@ class AppState extends ChangeNotifier {
     hardcoreGuesses = p.getInt('hardcore_guesses') ?? 3;
     hardcoreCapMinutes = p.getInt('hardcore_cap') ?? 5;
     superHard = p.getBool('super_hard') ?? false;
+    excludedScripts = (p.getStringList('excluded_scripts') ?? [])
+        .map((n) => Script.values.where((s) => s.name == n))
+        .expand((e) => e)
+        .toSet();
+    skipExcluded = p.getBool('skip_excluded') ?? false;
     ready = true;
     notifyListeners();
     if (isLoggedIn) {

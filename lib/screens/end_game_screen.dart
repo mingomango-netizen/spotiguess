@@ -47,6 +47,7 @@ class EndGameScreen extends StatelessWidget {
               _Stat(Icons.emoji_events, '${g.perfectSongs}', 'fully right'),
               _Stat(Icons.lightbulb_outline, '${g.hintsUsed}', g.hintsUsed == 1 ? 'hint' : 'hints'),
               _Stat(Icons.flag_outlined, '${g.giveUps}', 'gave up'),
+              if (g.unscored > 0) _Stat(Icons.translate, '${g.unscored}', 'not scored'),
               if (g.hardcore != null)
                 _Stat(Icons.headphones, '${g.penalties}', g.penalties == 1 ? 'forced listen' : 'forced listens'),
             ],
@@ -76,7 +77,8 @@ class EndGameScreen extends StatelessWidget {
                   final s = context.read<AppState>();
                   final next = GameSession(
                       playlist: g.playlist, tracks: s.tracks, advanced: g.advanced,
-                      hardcore: g.hardcore);
+                      hardcore: g.hardcore, excludedScripts: g.excludedScripts,
+                      skipExcluded: g.skipExcluded);
                   Navigator.of(context).pushReplacement(
                       MaterialPageRoute(builder: (_) => GameScreen(session: next)));
                 },
@@ -133,12 +135,13 @@ class _RoundTile extends StatelessWidget {
               Text(details, style: tt.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 6),
               Wrap(runSpacing: 4, children: [
-                mark('Song', r.songOk),
+                if (r.askSong) mark('Song', r.songOk),
                 if (r.askArtist) mark('Artist', r.artistOk),
                 if (r.askAlbum) mark('Album', r.albumOk),
                 if (r.askYear) mark('Year${r.yearPoints > 0 ? ' +${r.yearPoints}' : ''}', r.yearPoints > 0),
                 if (r.hintUsed) _Tag('hint'),
-                if (r.gaveUp) _Tag('gave up'),
+                if (r.excluded) _Tag('not scored'),
+                if (r.gaveUp && !r.excluded) _Tag('gave up'),
                 if (r.penalty) _Tag('had to listen'),
               ]),
             ]),
