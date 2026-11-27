@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../sources/files_source.dart';
+import 'server_browse_screen.dart';
 
 /// Music files: the folders you've added, and a button to add more.
 class FilesPanel extends StatefulWidget {
@@ -110,12 +111,36 @@ class _ServerPanelState extends State<ServerPanel> {
     final s = context.watch<AppState>();
     if (s.server.isConfigured) {
       return Card(
-        child: ListTile(
-          leading: const Icon(Icons.cloud_done_outlined),
-          title: Text('Connected to ${s.server.serverName}'),
-          subtitle: Text('as ${s.server.user}. Music plays inside Spotiguess.'),
-          trailing: TextButton(onPressed: s.disconnectServer, child: const Text('Change')),
-        ),
+        child: Column(children: [
+          ListTile(
+            leading: const Icon(Icons.cloud_done_outlined),
+            title: Text('Connected to ${s.server.serverName}'),
+            subtitle: Text('as ${s.server.user}. Music plays inside Spotiguess.'),
+            trailing: TextButton(onPressed: s.disconnectServer, child: const Text('Change')),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('Browse folders'),
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => const ServerFolderScreen())),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.person_search),
+                  label: const Text('Artists'),
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => const ServerArtistsScreen())),
+                ),
+              ),
+            ]),
+          ),
+        ]),
       );
     }
     return Card(

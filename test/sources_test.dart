@@ -55,6 +55,17 @@ void main() {
           final method = req.uri.pathSegments.last;
           body = {'status': 'ok', ...switch (method) {
             'getPlaylists' => {'playlists': {'playlist': [{'id': '7', 'name': 'Road trip', 'songCount': 2}]}},
+            'getAlbumList2' => {'albumList2': {'album': [{'id': 'a1'}, {'id': 'a2'}]}},
+            'getAlbum' => {'album': {'song': [
+                {'id': 'song-${q['id']}', 'title': 'Track ${q['id']}', 'artist': 'Band', 'album': 'Album ${q['id']}'}]}},
+            'getMusicFolders' => {'musicFolders': {'musicFolder': [{'id': 1, 'name': 'Music'}]}},
+            'getIndexes' => {'indexes': {'index': [{'name': 'B', 'artist': [{'id': 'd1', 'name': 'Band folder'}]}]}},
+            'getMusicDirectory' => q['id'] == 'd1'
+                ? {'directory': {'child': [
+                    {'id': 'd2', 'isDir': true, 'title': 'Album folder'},
+                    {'id': 'f1', 'isDir': false, 'title': 'Loose song', 'artist': 'Band'}]}}
+                : {'directory': {'child': [
+                    {'id': 'f2', 'isDir': false, 'title': 'Deep song', 'album': 'LP'}]}},
             'getPlaylist' => {'playlist': {'entry': [
                 {'id': 's1', 'title': 'Song One', 'artist': 'Band', 'album': 'LP', 'year': 2001, 'duration': 200, 'coverArt': 'c1'},
                 {'id': 's2', 'title': 'Duet', 'artists': [{'name': 'X'}, {'name': 'Y'}], 'album': 'EP', 'duration': 180},
@@ -89,6 +100,25 @@ void main() {
       final again = SubsonicSource();
       await again.load();
       expect(again.isConfigured, true);
+    });
+
+    test('whole library, folders and sub-folders', () async {
+      final s = SubsonicSource();
+      await s.connect('http://127.0.0.1:${server.port}', 'me', 'pw');
+      final lists = await s.playlists();
+      expect(lists.first.id, 'sub:all');
+      final all = await s.tracks(lists.first);
+      expect(all.map((t) => t.name), ['Track a1', 'Track a2']);
+
+      final roots = await s.rootFolders();
+      expect(roots.single.name, 'Band folder');
+      final inside = await s.listFolder('d1');
+      expect(inside.folders.single.name, 'Album folder');
+      expect(inside.songs, 1);
+      final folderSongs = await s.tracks(const PlaylistInfo(id: 'sub:dir:d1', name: 'Band folder'));
+      expect(folderSongs.map((t) => t.name).toSet(), {'Loose song', 'Deep song'});
+      // A song without an artist is marked unknown (so it's grayed out in the game).
+      expect(folderSongs.firstWhere((t) => t.name == 'Deep song').hasArtist, false);
     });
 
     test('wrong password gives a clear message', () async {

@@ -249,7 +249,7 @@ class AppState extends ChangeNotifier {
                 loadDone = 0;
                 notifyListeners();
               })
-            : await server.tracks(p);
+            : await server.tracks(p, onProgress: progress);
         if (selectedPlaylist != p) return;
         tracks = loaded;
         library = GuessLibrary.fromTracks(tracks);
