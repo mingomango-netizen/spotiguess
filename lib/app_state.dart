@@ -50,6 +50,11 @@ class AppState extends ChangeNotifier {
     if (d != null) await loadPlaylists();
   }
 
+  Future<void> setLookupOnline(bool v) async {
+    await files.setLookupOnline(v);
+    notifyListeners();
+  }
+
   Future<void> removeFolder(String d) async {
     await files.removeFolder(d);
     await loadPlaylists();
@@ -216,6 +221,7 @@ class AppState extends ChangeNotifier {
   /// Loading progress (songs downloaded so far / total), for the loading screen.
   int loadDone = 0;
   int loadTotal = 0;
+  String? loadPhase;
 
   Future<void> selectPlaylist(PlaylistInfo p) async {
     selectedPlaylist = p;
@@ -225,6 +231,7 @@ class AppState extends ChangeNotifier {
     tracksError = null;
     loadDone = 0;
     loadTotal = p.trackCount ?? 0;
+    loadPhase = null;
     notifyListeners();
     void progress(int d, int t) {
       if (selectedPlaylist != p) return;
@@ -236,7 +243,12 @@ class AppState extends ChangeNotifier {
     if (source != SourceKind.spotify) {
       try {
         final loaded = source == SourceKind.files
-            ? await files.tracks(p, onProgress: progress)
+            ? await files.tracks(p, onProgress: progress, onPhase: (ph) {
+                if (selectedPlaylist != p) return;
+                loadPhase = ph;
+                loadDone = 0;
+                notifyListeners();
+              })
             : await server.tracks(p);
         if (selectedPlaylist != p) return;
         tracks = loaded;

@@ -11,15 +11,26 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models.dart';
+import 'musicbrainz.dart';
 
 /// Music files in folders you pick on this device. Each folder is a playlist.
 class FilesSource {
   static const _kFolders = 'music_folders';
   List<String> folders = [];
 
+  /// Look up missing artist/album/year/cover online (MusicBrainz).
+  bool lookupOnline = true;
+  MusicBrainz musicBrainz = MusicBrainz();
+
+  Future<void> setLookupOnline(bool v) async {
+    lookupOnline = v;
+    (await SharedPreferences.getInstance()).setBool('files_lookup', v);
+  }
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     folders = p.getStringList(_kFolders) ?? [];
+    lookupOnline = p.getBool('files_lookup') ?? true;
   }
 
   Future<void> _save() async {
@@ -66,7 +77,8 @@ class FilesSource {
 
   /// Reads every music file's tags (title, artist, album, year, cover).
   /// Runs in the background so the app stays smooth.
-  Future<List<Track>> tracks(PlaylistInfo p, {void Function(int, int)? onProgress}) async {
+  Future<List<Track>> tracks(PlaylistInfo p,
+      {void Function(int, int)? onProgress, void Function(String)? onPhase}) async {
     final dirs = p.id == 'files:all' ? List.of(folders) : [p.id.substring('files:'.length)];
     final cache = await getApplicationCacheDirectory();
     final coverDir = Directory('${cache.path}${Platform.pathSeparator}covers');
@@ -96,9 +108,59 @@ class FilesSource {
       }
       onProgress?.call(out.length, paths.length);
     }
+    if (lookupOnline) await _fillFromOnline(out, onProgress: onProgress, onPhase: onPhase);
     return out;
   }
+
+  /// For songs missing artist, album or year: try to find them online.
+  /// Results (including "not found") are remembered, so each file is only
+  /// looked up once.
+  Future<void> _fillFromOnline(List<Track> tracks,
+      {void Function(int, int)? onProgress, void Function(String)? onPhase}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final missing = [
+      for (var i = 0; i < tracks.length; i++)
+        if (!tracks[i].hasArtist || !tracks[i].hasAlbum || tracks[i].year == null) i
+    ];
+    if (missing.isEmpty) return;
+    onPhase?.call('Looking up missing song info online');
+    var done = 0;
+    var networkDown = false;
+    for (final i in missing) {
+      final t = tracks[i];
+      final key = 'mb_${md5.convert(utf8.encode(t.uri))}';
+      OnlineInfo? info;
+      final cached = prefs.getString(key);
+      if (cached != null) {
+        if (cached != 'none') info = OnlineInfo.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+      } else if (!networkDown) {
+        try {
+          info = await musicBrainz.lookup(t.name, t.hasArtist ? t.artists.first : null);
+          await prefs.setString(key, info == null ? 'none' : jsonEncode(info.toJson()));
+        } catch (_) {
+          networkDown = true; // offline: stop trying, use what the files have
+        }
+      }
+      if (info != null) tracks[i] = mergeOnline(t, info);
+      onProgress?.call(++done, missing.length);
+    }
+  }
 }
+
+/// Fills only the parts the file was missing; file tags always win.
+Track mergeOnline(Track t, OnlineInfo i) => Track(
+      uri: t.uri,
+      mediaUrl: t.mediaUrl,
+      name: t.name,
+      artists: t.hasArtist || i.artists.isEmpty ? t.artists : i.artists,
+      album: t.hasAlbum ? t.album : (i.album ?? ''),
+      year: t.year ?? i.year,
+      coverUrl: t.coverUrl ?? i.coverUrl,
+      isLocal: t.isLocal,
+      durationMs: t.durationMs,
+      position: t.position,
+      isPlayable: t.isPlayable,
+    );
 
 List<String> listMusicFiles(List<String> dirs) {
   final exts = supportedFileExtensions.map((e) => e.toLowerCase()).toList();
@@ -135,7 +197,8 @@ List<Map<String, Object?>> readTagsForPaths(List<String> paths, String coverDir)
     final file = File(path);
     final fileName = path.split(RegExp(r'[\\/]')).last;
     final baseName = fileName.contains('.') ? fileName.substring(0, fileName.lastIndexOf('.')) : fileName;
-    String title = baseName;
+    final parsed = parseFileName(baseName);
+    String title = parsed.title;
     List<String> artists = [];
     String album = '';
     String? year;
@@ -145,6 +208,9 @@ List<Map<String, Object?>> readTagsForPaths(List<String> paths, String coverDir)
       final m = readMetadata(file, getImage: true);
       if ((m.title ?? '').trim().isNotEmpty) title = m.title!.trim();
       artists = splitArtists(m.artist ?? m.albumArtist);
+      if (artists.isEmpty && parsed.artist != null && (m.title ?? '').trim().isEmpty) {
+        artists = [parsed.artist!];
+      }
       album = (m.album ?? '').trim();
       final y = m.year?.year;
       if (y != null && y > 1000) year = '$y';
@@ -158,12 +224,13 @@ List<Map<String, Object?>> readTagsForPaths(List<String> paths, String coverDir)
         cover = 'file://${f.path}';
       }
     } catch (_) {
-      // Unreadable tags: fall back to the file name.
+      // Unreadable tags: fall back to the file name ("Artist - Title").
+      if (parsed.artist != null) artists = [parsed.artist!];
     }
     out.add({
       'path': path,
       'title': title,
-      'artists': artists.isEmpty ? ['Unknown artist'] : artists,
+      'artists': artists.isEmpty ? [Track.unknownArtist] : artists,
       'album': album,
       'year': year,
       'cover': cover,

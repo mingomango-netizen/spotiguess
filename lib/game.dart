@@ -74,7 +74,17 @@ class GameRound {
 
   GameRound(this.track, {required this.askYear});
 
+  /// Songs with no artist or album info (e.g. untagged files) skip that
+  /// question: it's grayed out and doesn't count towards the score.
+  bool get askArtist => track.hasArtist;
+  bool get askAlbum => track.hasAlbum;
+
   bool get yearDone => !askYear || yearGuess != null;
+  bool get _artistDone => artistOk || !askArtist;
+  bool get _albumDone => albumOk || !askAlbum;
+
+  /// Everything that can be guessed on this song is right.
+  bool get allRight => songOk && _artistDone && _albumDone;
 
   bool isDone(Field f) => switch (f) {
         Field.song => songOk,
@@ -84,16 +94,19 @@ class GameRound {
       };
 
   /// Everything answered (or given up): the answer can be shown.
-  bool get finished => gaveUp || penalty || outOfGuesses || (songOk && artistOk && albumOk && yearDone);
+  bool get finished => gaveUp || penalty || outOfGuesses || (allRight && yearDone);
 
-  bool get perfect => songOk && artistOk && albumOk && (!askYear || yearPoints == YearScoring.exactPoints);
+  bool get perfect => allRight && (!askYear || yearPoints == YearScoring.exactPoints);
 
   int get points => (songOk ? 1 : 0) + (artistOk ? 1 : 0) + (albumOk ? 1 : 0) + yearPoints;
 
-  int get maxPoints => 3 + (askYear ? YearScoring.exactPoints : 0);
+  int get maxPoints => 1 + (askArtist ? 1 : 0) + (askAlbum ? 1 : 0) + (askYear ? YearScoring.exactPoints : 0);
 
   GuessResult guess(Field f, String value) {
     if (gaveUp || penalty || outOfGuesses || isDone(f)) return GuessResult.alreadyDone;
+    if ((f == Field.artist && !askArtist) || (f == Field.album && !askAlbum)) {
+      return GuessResult.alreadyDone;
+    }
     final v = _norm(value);
     bool ok;
     switch (f) {
@@ -173,7 +186,7 @@ class GameSession {
   }
 
   static bool _deservesPenalty(GameRound r, HardcoreRules h) =>
-      h.superHard ? !(r.songOk && r.artistOk && r.albumOk) : !r.anyCorrect;
+      h.superHard ? !r.allRight : !r.anyCorrect;
 
   /// Moves to the next song. Returns false when the playlist is finished.
   bool next() {

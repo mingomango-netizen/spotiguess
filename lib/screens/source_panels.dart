@@ -52,6 +52,15 @@ class _FilesPanelState extends State<FilesPanel> {
                 onPressed: () => s.removeFolder(f),
               ),
             ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Fill in missing info from the internet'),
+            subtitle: const Text('Songs with no artist, album or year are looked up on '
+                'MusicBrainz (free music database). Anything still missing is grayed out '
+                'in the game and not scored.'),
+            value: s.files.lookupOnline,
+            onChanged: s.setLookupOnline,
+          ),
           const SizedBox(height: 4),
           OutlinedButton.icon(
             onPressed: _add,

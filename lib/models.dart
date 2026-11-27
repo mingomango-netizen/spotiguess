@@ -34,6 +34,11 @@ class Track {
 
   String get artistText => artists.join(', ');
 
+  static const unknownArtist = 'Unknown artist';
+
+  bool get hasArtist => artists.any((a) => a.trim().isNotEmpty && a != unknownArtist);
+  bool get hasAlbum => album.trim().isNotEmpty;
+
   Map<String, dynamic> toCache() => {
         'u': uri, 'n': name, 'a': artists, 'al': album, 'y': year,
         'c': coverUrl, 'l': isLocal, 'd': durationMs, 'p': position, 'pl': isPlayable, 'm': mediaUrl,
@@ -158,7 +163,7 @@ class GuessLibrary {
 
     return GuessLibrary(
       uniq(tracks.map((t) => t.name)),
-      uniq(tracks.expand((t) => t.artists)),
+      uniq(tracks.expand((t) => t.artists).where((a) => a != Track.unknownArtist)),
       uniq(tracks.map((t) => t.album)),
       uniq(tracks.map((t) => t.year ?? '')),
     );

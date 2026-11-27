@@ -33,7 +33,7 @@ class CoverView extends StatelessWidget {
         final img = coverImage(track.coverUrl!, size,
             width: size, height: size,
             errorBuilder: (_, _, _) =>
-                _message(context, Icons.wifi_off, 'Couldn\'t load the picture'));
+                _message(context, Icons.hide_image_outlined, 'No picture for this song'));
         child = revealed
             ? img
             : ImageFiltered(

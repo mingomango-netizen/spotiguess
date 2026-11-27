@@ -11,6 +11,10 @@ class GuessField extends StatefulWidget {
   final bool enabled;
   final ValueChanged<String> onPick;
 
+  /// When set, this question can't be asked for this song (no info): the box
+  /// is grayed out with this text and doesn't count towards the score.
+  final String? unavailableText;
+
   const GuessField({
     super.key,
     required this.label,
@@ -20,6 +24,7 @@ class GuessField extends StatefulWidget {
     required this.onPick,
     this.doneText,
     this.enabled = true,
+    this.unavailableText,
   });
 
   @override
@@ -33,6 +38,20 @@ class _GuessFieldState extends State<GuessField> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    if (widget.unavailableText != null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        decoration: BoxDecoration(
+          border: Border.all(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(children: [
+          Icon(widget.icon, size: 20, color: cs.outline),
+          const SizedBox(width: 12),
+          Expanded(child: Text(widget.unavailableText!, style: TextStyle(color: cs.outline))),
+        ]),
+      );
+    }
     if (widget.done) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),

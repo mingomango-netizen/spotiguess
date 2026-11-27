@@ -154,9 +154,9 @@ class _LoadingText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    return Text(s.loadTotal > 0
-        ? 'Loading songs... ${s.loadDone} of ${s.loadTotal}'
-        : 'Loading songs...');
+    final label = s.loadPhase ?? 'Loading songs';
+    return Text(s.loadTotal > 0 ? '$label... ${s.loadDone} of ${s.loadTotal}' : '$label...',
+        textAlign: TextAlign.center);
   }
 }
 

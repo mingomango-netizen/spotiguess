@@ -119,7 +119,7 @@ class _RoundTile extends StatelessWidget {
             Text(label, style: tt.bodySmall),
           ]),
         );
-    final details = [t.artistText, if (t.album.isNotEmpty) t.album, if (t.year != null) t.year!]
+    final details = [if (t.hasArtist) t.artistText, if (t.album.isNotEmpty) t.album, if (t.year != null) t.year!]
         .join(' · ');
     return Card(
       child: Padding(
@@ -134,8 +134,8 @@ class _RoundTile extends StatelessWidget {
               const SizedBox(height: 6),
               Wrap(runSpacing: 4, children: [
                 mark('Song', r.songOk),
-                mark('Artist', r.artistOk),
-                mark('Album', r.albumOk),
+                if (r.askArtist) mark('Artist', r.artistOk),
+                if (r.askAlbum) mark('Album', r.albumOk),
                 if (r.askYear) mark('Year${r.yearPoints > 0 ? ' +${r.yearPoints}' : ''}', r.yearPoints > 0),
                 if (r.hintUsed) _Tag('hint'),
                 if (r.gaveUp) _Tag('gave up'),
