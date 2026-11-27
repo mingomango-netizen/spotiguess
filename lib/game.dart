@@ -1,0 +1,192 @@
+import 'dart:math';
+
+import 'models.dart';
+
+String _norm(String s) => s.trim().toLowerCase();
+
+enum Field { song, artist, album, year }
+
+enum GuessResult { correct, wrong, alreadyDone }
+
+/// Scoring for the year question (advanced mode). One try per song.
+class YearScoring {
+  static const exactPoints = 2;
+  static const closePoints = 1;
+  static const closeRange = 2;
+
+  static int pointsFor(String guess, String answer) {
+    final g = int.tryParse(guess.trim());
+    final a = int.tryParse(answer.trim());
+    if (g == null || a == null) return 0;
+    final diff = (g - a).abs();
+    if (diff == 0) return exactPoints;
+    if (diff <= closeRange) return closePoints;
+    return 0;
+  }
+}
+
+/// Hardcore mode: run out of guesses (or give up) and you must keep
+/// listening until the song ends or the time cap is reached.
+class HardcoreRules {
+  final int maxWrongGuesses;
+  final Duration listenCap;
+
+  /// Super hard: you must get song, artist AND album to avoid the penalty.
+  /// Otherwise getting at least one of them right is enough.
+  final bool superHard;
+
+  const HardcoreRules({
+    required this.maxWrongGuesses,
+    required this.listenCap,
+    this.superHard = false,
+  });
+}
+
+/// One song in a game: what you got right, hints, give-ups.
+class GameRound {
+  final Track track;
+  final bool askYear;
+
+  bool songOk = false;
+  bool artistOk = false;
+  bool albumOk = false;
+
+  /// Your year guess (null = not tried yet) and the points it earned.
+  String? yearGuess;
+  int yearPoints = 0;
+
+  int wrongGuesses = 0;
+  bool hintUsed = false;
+  bool gaveUp = false;
+
+  /// Hardcore: ran out of guesses or gave up, so you have to keep listening.
+  bool penalty = false;
+
+  /// Hardcore: the forced listening is over, Next is unlocked.
+  bool penaltyDone = false;
+
+  /// Hardcore: ran out of guesses (with or without a penalty).
+  bool outOfGuesses = false;
+
+  bool get anyCorrect => songOk || artistOk || albumOk;
+
+  bool get canMoveOn => !penalty || penaltyDone;
+
+  GameRound(this.track, {required this.askYear});
+
+  bool get yearDone => !askYear || yearGuess != null;
+
+  bool isDone(Field f) => switch (f) {
+        Field.song => songOk,
+        Field.artist => artistOk,
+        Field.album => albumOk,
+        Field.year => yearGuess != null,
+      };
+
+  /// Everything answered (or given up): the answer can be shown.
+  bool get finished => gaveUp || penalty || outOfGuesses || (songOk && artistOk && albumOk && yearDone);
+
+  bool get perfect => songOk && artistOk && albumOk && (!askYear || yearPoints == YearScoring.exactPoints);
+
+  int get points => (songOk ? 1 : 0) + (artistOk ? 1 : 0) + (albumOk ? 1 : 0) + yearPoints;
+
+  int get maxPoints => 3 + (askYear ? YearScoring.exactPoints : 0);
+
+  GuessResult guess(Field f, String value) {
+    if (gaveUp || penalty || outOfGuesses || isDone(f)) return GuessResult.alreadyDone;
+    final v = _norm(value);
+    bool ok;
+    switch (f) {
+      case Field.song:
+        ok = v == _norm(track.name);
+        if (ok) songOk = true;
+      case Field.artist:
+        ok = track.artists.any((a) => _norm(a) == v);
+        if (ok) artistOk = true;
+      case Field.album:
+        ok = v == _norm(track.album);
+        if (ok) albumOk = true;
+      case Field.year:
+        yearGuess = value.trim();
+        yearPoints = YearScoring.pointsFor(value, track.year ?? '');
+        return yearPoints > 0 ? GuessResult.correct : GuessResult.wrong;
+    }
+    if (!ok) wrongGuesses++;
+    return ok ? GuessResult.correct : GuessResult.wrong;
+  }
+
+  void giveUp() => gaveUp = true;
+}
+
+/// A whole game: the shuffled song order and every round played so far.
+class GameSession {
+  final PlaylistInfo playlist;
+  final bool advanced;
+  final HardcoreRules? hardcore;
+  final List<Track> order;
+  final List<GameRound> rounds = [];
+  int index = 0;
+
+  GameSession({
+    required this.playlist,
+    required List<Track> tracks,
+    required this.advanced,
+    this.hardcore,
+    Random? random,
+  }) : order = (tracks.where((t) => t.isPlayable).toList()..shuffle(random)) {
+    if (order.isNotEmpty) _startRound();
+  }
+
+  GameRound get current => rounds.last;
+  bool get hasNext => index < order.length - 1;
+
+  void _startRound() {
+    final t = order[index];
+    rounds.add(GameRound(t, askYear: advanced && t.year != null));
+  }
+
+  /// Makes a guess on the current song, applying hardcore rules.
+  GuessResult guess(Field f, String value) {
+    final r = current;
+    final res = r.guess(f, value);
+    final h = hardcore;
+    if (h != null && res == GuessResult.wrong && f != Field.year &&
+        !r.finished && r.wrongGuesses >= h.maxWrongGuesses) {
+      r.outOfGuesses = true;
+      if (_deservesPenalty(r, h)) r.penalty = true;
+    }
+    return res;
+  }
+
+  /// Wrong guesses left on this song (hardcore only).
+  int? get guessesLeft {
+    final h = hardcore;
+    if (h == null) return null;
+    return (h.maxWrongGuesses - current.wrongGuesses).clamp(0, h.maxWrongGuesses);
+  }
+
+  /// Giving up in hardcore mode also means listening to the song.
+  void giveUp() {
+    current.giveUp();
+    final h = hardcore;
+    if (h != null && _deservesPenalty(current, h)) current.penalty = true;
+  }
+
+  static bool _deservesPenalty(GameRound r, HardcoreRules h) =>
+      h.superHard ? !(r.songOk && r.artistOk && r.albumOk) : !r.anyCorrect;
+
+  /// Moves to the next song. Returns false when the playlist is finished.
+  bool next() {
+    if (!hasNext) return false;
+    index++;
+    _startRound();
+    return true;
+  }
+
+  int get totalPoints => rounds.fold(0, (s, r) => s + r.points);
+  int get maxPoints => rounds.fold(0, (s, r) => s + r.maxPoints);
+  int get hintsUsed => rounds.where((r) => r.hintUsed).length;
+  int get giveUps => rounds.where((r) => r.gaveUp).length;
+  int get penalties => rounds.where((r) => r.penalty).length;
+  int get perfectSongs => rounds.where((r) => r.perfect).length;
+}

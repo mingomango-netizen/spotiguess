@@ -1,0 +1,48 @@
+name: Build PC and iPhone apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Zip the app
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Spotiguess-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spotiguess-windows
+          path: Spotiguess-windows.zip
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+      - run: flutter pub get
+      # Unsigned: sign it on your own computer with Sideloadly/AltStore and a free Apple ID.
+      - run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr Spotiguess-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spotiguess-ios-unsigned
+          path: Spotiguess-unsigned.ipa
