@@ -67,7 +67,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/Spotiguess-Windows-portable.zip
+          # The marker file tells the app it's portable, so it skips update checks.
+          Copy-Item -Recurse build/windows/x64/runner/Release portable
+          Set-Content portable/portable.txt 'Portable copy: download new versions from https://github.com/mingomango-netizen/spotiguess/releases'
+          Compress-Archive -Path portable/* -DestinationPath dist/Spotiguess-Windows-portable.zip
       - name: Installer
         shell: pwsh
         run: |

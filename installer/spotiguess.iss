@@ -17,6 +17,7 @@ Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
+CloseApplications=force
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -30,3 +31,5 @@ Name: "{userdesktop}\Spotiguess"; Filename: "{app}\spotiguess.exe"; Tasks: deskt
 
 [Run]
 Filename: "{app}\spotiguess.exe"; Description: "Start Spotiguess"; Flags: nowait postinstall skipifsilent
+; After an in-app update (silent install), start the new version again.
+Filename: "{app}\spotiguess.exe"; Flags: nowait; Check: WizardSilent

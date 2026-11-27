@@ -3,12 +3,14 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../updater.dart';
 import 'device_picker.dart';
 import 'hide_song_guide.dart';
 import 'history_screen.dart';
 import 'playlist_screen.dart';
 import 'setup_screen.dart';
 import 'source_panels.dart';
+import 'update_banner.dart';
 
 /// Pick where the music plays and which playlist to play.
 class HomeScreen extends StatefulWidget {
@@ -46,6 +48,8 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  final _updates = GlobalKey<UpdateBannerState>();
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -67,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => const HistoryScreen()));
               }
+              if (v == 'update') _updates.currentState?.check(tellIfNone: true);
               if (v == 'guide') {
                 Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => const HideSongGuide()));
@@ -80,6 +85,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               const PopupMenuItem(value: 'history', child: Text('Score history')),
               const PopupMenuItem(value: 'guide', child: Text('Hide the song name')),
+              if (Updater.supported)
+                const PopupMenuItem(value: 'update', child: Text('Check for updates')),
               if (s.isLoggedIn)
                 const PopupMenuItem(value: 'logout', child: Text('Log out of Spotify')),
               if (s.server.isConfigured)
@@ -96,6 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            UpdateBanner(key: _updates),
             SegmentedButton<SourceKind>(
               segments: const [
                 ButtonSegment(value: SourceKind.spotify, icon: Icon(Icons.graphic_eq), label: Text('Spotify')),
