@@ -5,6 +5,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Publish a release with this version (e.g. 1.7.0). Leave empty to just build.'
+        required: false
+        default: ''
 
 jobs:
   android:
@@ -99,9 +104,10 @@ jobs:
           name: Spotiguess-ios-unsigned
           path: Spotiguess-unsigned.ipa
 
-  # On a version tag (e.g. v1.7.0), publish all apps on a GitHub Release.
+  # On a version tag (e.g. v1.7.0), or when run by hand with a version,
+  # publish all apps on a GitHub Release.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
     needs: [android, windows, ios]
     runs-on: ubuntu-latest
     permissions:
@@ -113,4 +119,13 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.version != '' && format('v{0}', inputs.version) || github.ref_name }}
+          name: ${{ inputs.version != '' && format('Spotiguess {0}', inputs.version) || format('Spotiguess {0}', github.ref_name) }}
+          target_commitish: ${{ github.sha }}
           files: out/*
+          body: |
+            **Download the file for your device:**
+            - **Android:** `Spotiguess-Android.apk`. Open it on your phone and allow installing from this source.
+            - **Windows installer:** `Spotiguess-Setup.exe`. No admin rights needed. Windows may show "Windows protected your PC": click *More info* > *Run anyway*.
+            - **Windows portable:** `Spotiguess-Windows-portable.zip`. Unzip anywhere and run `spotiguess.exe`.
+            - **iPhone:** `Spotiguess-unsigned.ipa`. Install with [Sideloadly](https://sideloadly.io) or AltStore using your Apple ID (free accounts re-sign every 7 days).
