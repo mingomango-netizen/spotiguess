@@ -83,7 +83,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                     SwitchListTile(
                       title: const Text('Hardcore mode'),
                       subtitle: Text(s.hardcore
-                          ? 'Miss ${s.hardcoreGuesses} times without getting ${s.superHard ? 'all 3' : 'at least 1'} right (or give up) and you listen to the song, up to ${s.hardcoreCapMinutes} min'
+                          ? 'Miss ${s.hardcoreGuesses} times without getting ${s.superHard ? 'all 3' : 'at least 1'} right (or give up) and you listen to ${s.hardcoreWholeSong ? 'the whole song' : 'the song, up to ${s.hardcoreCapMinutes} min'}'
                           : 'Run out of guesses and you have to listen to the song'),
                       value: s.hardcore,
                       onChanged: (v) => s.setHardcore(on: v),
@@ -196,12 +196,20 @@ class _HardcoreSettings extends StatelessWidget {
           s.hardcoreGuesses > 1 ? () => s.setHardcore(guesses: s.hardcoreGuesses - 1) : null,
           s.hardcoreGuesses < 10 ? () => s.setHardcore(guesses: s.hardcoreGuesses + 1) : null,
         ),
-        stepper(
-          'Listen for at most',
-          '${s.hardcoreCapMinutes} min',
-          s.hardcoreCapMinutes > 1 ? () => s.setHardcore(capMinutes: s.hardcoreCapMinutes - 1) : null,
-          s.hardcoreCapMinutes < 20 ? () => s.setHardcore(capMinutes: s.hardcoreCapMinutes + 1) : null,
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Listen to the whole song'),
+          subtitle: const Text('No time limit, however long the song is'),
+          value: s.hardcoreWholeSong,
+          onChanged: (v) => s.setHardcore(wholeSong: v),
         ),
+        if (!s.hardcoreWholeSong)
+          stepper(
+            'Listen for at most',
+            '${s.hardcoreCapMinutes} min',
+            s.hardcoreCapMinutes > 1 ? () => s.setHardcore(capMinutes: s.hardcoreCapMinutes - 1) : null,
+            s.hardcoreCapMinutes < 20 ? () => s.setHardcore(capMinutes: s.hardcoreCapMinutes + 1) : null,
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Super hard mode'),

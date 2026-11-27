@@ -158,7 +158,8 @@ class _GameScreenState extends State<GameScreen> {
     final cap = g.hardcore!.listenCap.inMilliseconds;
     // First estimate from our own clock; corrected by Spotify within seconds.
     final elapsed = _songClock.elapsedMilliseconds;
-    final dur = r.track.durationMs > 0 ? r.track.durationMs : cap;
+    // Unknown length: fall back to the cap, but never more than 20 minutes.
+    final dur = r.track.durationMs > 0 ? r.track.durationMs : min(cap, 20 * 60000);
     _setRemaining(min(dur, cap) - elapsed);
     _lastProgressMs = null;
     _tick?.cancel();
@@ -186,8 +187,9 @@ class _GameScreenState extends State<GameScreen> {
         return;
       }
       _lastProgressMs = st.progressMs;
-      final dur = st.durationMs ?? r.track.durationMs;
       final cap = g.hardcore!.listenCap.inMilliseconds;
+      var dur = st.durationMs ?? r.track.durationMs;
+      if (dur <= 0) dur = min(cap, 20 * 60000);
       _setRemaining(min(dur, cap) - st.progressMs);
     } catch (_) {
       // Keep counting down on our own clock if Spotify doesn't answer.

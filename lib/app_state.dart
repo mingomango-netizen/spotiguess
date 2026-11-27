@@ -126,8 +126,10 @@ class AppState extends ChangeNotifier {
   int hardcoreGuesses = 3;
   int hardcoreCapMinutes = 5;
   bool superHard = false;
+  bool hardcoreWholeSong = false;
 
-  Future<void> setHardcore({bool? on, int? guesses, int? capMinutes, bool? superHardOn}) async {
+  Future<void> setHardcore({bool? on, int? guesses, int? capMinutes, bool? superHardOn, bool? wholeSong}) async {
+    if (wholeSong != null) hardcoreWholeSong = wholeSong;
     if (on != null) hardcore = on;
     if (superHardOn != null) superHard = superHardOn;
     if (guesses != null) hardcoreGuesses = guesses;
@@ -138,12 +140,14 @@ class AppState extends ChangeNotifier {
     await p.setInt('hardcore_guesses', hardcoreGuesses);
     await p.setInt('hardcore_cap', hardcoreCapMinutes);
     await p.setBool('super_hard', superHard);
+    await p.setBool('hardcore_whole', hardcoreWholeSong);
   }
 
   HardcoreRules? get hardcoreRules => hardcore
       ? HardcoreRules(
           maxWrongGuesses: hardcoreGuesses,
-          listenCap: Duration(minutes: hardcoreCapMinutes),
+          // "Whole song": no real cap, just a safety net for endless streams.
+          listenCap: hardcoreWholeSong ? const Duration(hours: 3) : Duration(minutes: hardcoreCapMinutes),
           superHard: superHard)
       : null;
 
@@ -182,6 +186,7 @@ class AppState extends ChangeNotifier {
     hardcoreGuesses = p.getInt('hardcore_guesses') ?? 3;
     hardcoreCapMinutes = p.getInt('hardcore_cap') ?? 5;
     superHard = p.getBool('super_hard') ?? false;
+    hardcoreWholeSong = p.getBool('hardcore_whole') ?? false;
     excludedScripts = (p.getStringList('excluded_scripts') ?? [])
         .map((n) => Script.values.where((s) => s.name == n))
         .expand((e) => e)
