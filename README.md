@@ -15,8 +15,9 @@ Get everything from the **[Releases](../../releases/latest)** page:
 | `Spotiguess-Windows-portable.zip` | Windows, no install: unzip anywhere and run `spotiguess.exe`. |
 | `Spotiguess-unsigned.ipa` | iPhone app, to install with Sideloadly or AltStore. |
 
-Windows and iPhone are built by GitHub Actions (`.github/workflows/build.yml`).
-The Android APK is added to each release separately (it's signed with a private key).
+All apps are built by GitHub Actions (`.github/workflows/build.yml`). Pushing a
+tag like `v1.8.0` publishes a new release. The Android build needs two repository
+secrets with the signing key: `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEY_PASSWORD`.
 
 The iPhone build is unsigned. Install it with Sideloadly or AltStore and your Apple ID
 (free accounts need to re-sign every 7 days).
