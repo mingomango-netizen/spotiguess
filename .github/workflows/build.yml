@@ -3,6 +3,7 @@ name: Build PC and iPhone apps
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
@@ -63,3 +64,21 @@ jobs:
         with:
           name: Spotiguess-ios-unsigned
           path: Spotiguess-unsigned.ipa
+
+  # On a version tag (e.g. v1.7.0), put the PC and iPhone files on the GitHub
+  # Release for that tag. The Android APK is added to the same release
+  # separately, because it's signed with a private key that isn't on GitHub.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
