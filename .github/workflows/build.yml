@@ -86,7 +86,8 @@ jobs:
           path: dist/*
 
   ios:
-    runs-on: macos-latest
+    # Intel Macs: the Apple Silicon pool has been too busy to pick up jobs.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
