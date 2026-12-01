@@ -224,7 +224,7 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _next() async {
-    if (!r.canMoveOn) return;
+    if (!g.canMoveOn) return;
     _stopPenaltyTimers();
     _remaining = null;
     if (!g.next()) {
@@ -435,14 +435,14 @@ class _GameScreenState extends State<GameScreen> {
               ],
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: r.canMoveOn ? _next : null,
-                  icon: Icon(!r.canMoveOn
-                      ? Icons.lock_clock
+                  onPressed: g.canMoveOn ? _next : null,
+                  icon: Icon(!g.canMoveOn
+                      ? (r.penalty ? Icons.lock_clock : Icons.lock)
                       : g.hasNext
                           ? Icons.skip_next
                           : Icons.emoji_events),
-                  label: Text(!r.canMoveOn
-                      ? _fmt(_remaining)
+                  label: Text(!g.canMoveOn
+                      ? (r.penalty ? _fmt(_remaining) : 'Answer first')
                       : g.hasNext
                           ? 'Next'
                           : 'Results'),

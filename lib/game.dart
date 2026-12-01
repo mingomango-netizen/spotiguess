@@ -210,12 +210,24 @@ class GameSession {
     if (h != null && _deservesPenalty(current, h)) current.penalty = true;
   }
 
+  /// Whether you may move on to the next song. In hardcore you can't skip a
+  /// song you haven't dealt with: get it right, run out of guesses or give up
+  /// first (and then serve any listening penalty). Unscored songs can be skipped.
+  bool get canMoveOn {
+    final r = current;
+    if (!r.canMoveOn) return false;
+    return hardcore == null || r.excluded || r.finished;
+  }
+
   static bool _deservesPenalty(GameRound r, HardcoreRules h) =>
       r.excluded ? false : h.superHard ? !r.allRight : !r.anyCorrect;
 
   /// Moves to the next song. Returns false when the playlist is finished.
+  /// Callers check [canMoveOn] first; skipping an unresolved hardcore song
+  /// is not allowed.
   bool next() {
     if (!hasNext) return false;
+    if (!canMoveOn) throw StateError('Hardcore: finish this song before moving on');
     index++;
     _startRound();
     return true;

@@ -88,6 +88,53 @@ void main() {
     expect(g.current.canMoveOn, true);
   });
 
+  test('hardcore: you cannot skip a song before answering it', () {
+    HardcoreRules rules() => const HardcoreRules(maxWrongGuesses: 3, listenCap: Duration(minutes: 5));
+
+    // One wrong guess, guesses left: Next stays locked and next() refuses.
+    final g = GameSession(playlist: PlaylistInfo.liked, tracks: [mk('a'), mk('b')],
+        advanced: false, hardcore: rules());
+    expect(g.canMoveOn, false);
+    g.guess(Field.song, 'wrong');
+    expect(g.guessesLeft, 2);
+    expect(g.canMoveOn, false);
+    expect(() => g.next(), throwsStateError);
+    expect(g.index, 0);
+    // A correct answer on one field isn't enough either.
+    g.guess(Field.song, g.current.track.name);
+    expect(g.canMoveOn, false);
+    // Answering everything unlocks Next.
+    g.guess(Field.artist, 'Artist');
+    g.guess(Field.album, 'Album');
+    expect(g.canMoveOn, true);
+    expect(g.next(), true);
+
+    // Giving up with one right answer (no penalty) also unlocks Next.
+    final s = GameSession(playlist: PlaylistInfo.liked, tracks: [mk('a'), mk('b')],
+        advanced: false, hardcore: rules());
+    s.guess(Field.artist, 'Artist');
+    expect(s.canMoveOn, false);
+    s.giveUp();
+    expect(s.current.penalty, false);
+    expect(s.canMoveOn, true);
+
+    // Running out of guesses with one right answer (no penalty) unlocks it too.
+    final o = GameSession(playlist: PlaylistInfo.liked, tracks: [mk('a'), mk('b')],
+        advanced: false, hardcore: rules());
+    o.guess(Field.artist, 'Artist');
+    for (var i = 0; i < 3; i++) {
+      o.guess(Field.song, 'wrong');
+    }
+    expect(o.current.outOfGuesses, true);
+    expect(o.current.penalty, false);
+    expect(o.canMoveOn, true);
+
+    // Normal mode: skipping any time is fine.
+    final n = GameSession(playlist: PlaylistInfo.liked, tracks: [mk('a'), mk('b')], advanced: false);
+    expect(n.canMoveOn, true);
+    expect(n.next(), true);
+  });
+
   test('hardcore: giving up also means listening; normal mode does not', () {
     final h = GameSession(playlist: PlaylistInfo.liked, tracks: [mk('a')], advanced: false,
         hardcore: const HardcoreRules(maxWrongGuesses: 3, listenCap: Duration(minutes: 5)));
@@ -149,6 +196,7 @@ void main() {
     g.giveUp();
     expect(r.penalty, false);
     expect(r.canMoveOn, true);
+    expect(g.canMoveOn, true); // unscored songs can always be skipped
     expect(g.unscored, 1);
     expect(g.giveUps, 0);
   });
