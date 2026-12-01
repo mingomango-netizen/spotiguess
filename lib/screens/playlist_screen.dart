@@ -72,59 +72,66 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                       ]),
                     ),
                   )
-                : Column(children: [
-                    _Summary(tracks: s.tracks),
-                    SwitchListTile(
-                      title: const Text('Advanced: guess the album year'),
-                      subtitle: const Text('2 points for the exact year, 1 if within 2 years'),
-                      value: s.advanced,
-                      onChanged: s.setAdvanced,
-                    ),
-                    SwitchListTile(
-                      title: const Text('Hardcore mode'),
-                      subtitle: Text(s.hardcore
-                          ? 'Miss ${s.hardcoreGuesses} times without getting ${s.superHard ? 'all 3' : 'at least 1'} right (or give up) and you listen to ${s.hardcoreWholeSong ? 'the whole song' : 'the song, up to ${s.hardcoreCapMinutes} min'}'
-                          : 'Run out of guesses and you have to listen to the song'),
-                      value: s.hardcore,
-                      onChanged: (v) => s.setHardcore(on: v),
-                    ),
-                    if (s.hardcore) const _HardcoreSettings(),
-                    ListTile(
-                      leading: const Icon(Icons.translate),
-                      title: const Text('Languages not scored'),
-                      subtitle: Text(s.excludedScripts.isEmpty
-                          ? 'None. Tap to leave out songs you can\'t read'
-                          : '${s.excludedScripts.map((e) => e.short).join(', ')}'
-                              ' · ${s.skipExcluded ? 'skipped' : 'played, not scored'}'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => showDialog(context: context, builder: (_) => const _LanguageDialog()),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: s.tracks.isEmpty ? null : _start,
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(s.source == SourceKind.spotify
-                              ? 'Start game on ${s.selectedDevice?.name ?? 'a device'}'
-                              : 'Start game'),
-                        ),
+                // The settings scroll away with the song lists, so they never
+                // push anything off a short screen (hardcore adds several rows).
+                : NestedScrollView(
+                    headerSliverBuilder: (context, _) => [
+                      SliverToBoxAdapter(
+                        child: Column(children: [
+                          _Summary(tracks: s.tracks),
+                          SwitchListTile(
+                            title: const Text('Advanced: guess the album year'),
+                            subtitle: const Text('2 points for the exact year, 1 if within 2 years'),
+                            value: s.advanced,
+                            onChanged: s.setAdvanced,
+                          ),
+                          SwitchListTile(
+                            title: const Text('Hardcore mode'),
+                            subtitle: Text(s.hardcore
+                                ? 'Miss ${s.hardcoreGuesses} times without getting ${s.superHard ? 'all 3' : 'at least 1'} right (or give up) and you listen to ${s.hardcoreWholeSong ? 'the whole song' : 'the song, up to ${s.hardcoreCapMinutes} min'}'
+                                : 'Run out of guesses and you have to listen to the song'),
+                            value: s.hardcore,
+                            onChanged: (v) => s.setHardcore(on: v),
+                          ),
+                          if (s.hardcore) const _HardcoreSettings(),
+                          ListTile(
+                            leading: const Icon(Icons.translate),
+                            title: const Text('Languages not scored'),
+                            subtitle: Text(s.excludedScripts.isEmpty
+                                ? 'None. Tap to leave out songs you can\'t read'
+                                : '${s.excludedScripts.map((e) => e.short).join(', ')}'
+                                    ' · ${s.skipExcluded ? 'skipped' : 'played, not scored'}'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => showDialog(context: context, builder: (_) => const _LanguageDialog()),
+                          ),
+                          const Divider(height: 1),
+                        ]),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: lib == null
-                          ? const SizedBox()
-                          : TabBarView(children: [
-                              _NameList(lib.songs),
-                              _NameList(lib.artists),
-                              _NameList(lib.albums),
-                              _NameList(lib.years),
-                            ]),
-                    ),
-                  ]),
+                    ],
+                    body: lib == null
+                        ? const SizedBox()
+                        : TabBarView(children: [
+                            _NameList(lib.songs),
+                            _NameList(lib.artists),
+                            _NameList(lib.albums),
+                            _NameList(lib.years),
+                          ]),
+                  ),
+        // Pinned to the bottom so it is always reachable, whatever is open above.
+        bottomNavigationBar: s.loadingTracks || s.tracksError != null
+            ? null
+            : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: FilledButton.icon(
+                    onPressed: s.tracks.isEmpty ? null : _start,
+                    icon: const Icon(Icons.play_arrow),
+                    label: Text(s.source == SourceKind.spotify
+                        ? 'Start game on ${s.selectedDevice?.name ?? 'a device'}'
+                        : 'Start game'),
+                  ),
+                ),
+              ),
       ),
     );
   }
