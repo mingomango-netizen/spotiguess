@@ -11,6 +11,12 @@ on:
         required: false
         default: ''
 
+env:
+  # A release version (from the tag or the run's input) is stamped into every
+  # build, so the app knows it is that version and stops offering it as an
+  # update. Without one, builds use the version in pubspec.yaml.
+  RELEASE_VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -38,8 +44,20 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | base64 -d > android/app/upload.jks
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=spotiguess\nstoreFile=upload.jks\n' "$KEY_PASSWORD" "$KEY_PASSWORD" > android/key.properties
+      - name: Work out the version to build
+        shell: bash
+        run: |
+          v="${RELEASE_VERSION#v}"
+          if [ -z "$v" ]; then v=$(sed -nE 's/^version: ([0-9.]+)\+.*/\1/p' pubspec.yaml); fi
+          IFS=. read -r a b c <<< "$v"
+          # Build number grows with the version (1.12.0 -> 11200), so each
+          # release installs over the last one on Android.
+          n=$(( ${a:-0} * 10000 + ${b:-0} * 100 + ${c:-0} ))
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "BUILD_FLAGS=--build-name=$v --build-number=$n" >> "$GITHUB_ENV"
+          echo "Building version $v ($n)"
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release $BUILD_FLAGS
       - run: mkdir -p dist && cp build/app/outputs/flutter-apk/app-release.apk dist/Spotiguess-Android.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -55,8 +73,20 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
           cache: true
+      - name: Work out the version to build
+        shell: bash
+        run: |
+          v="${RELEASE_VERSION#v}"
+          if [ -z "$v" ]; then v=$(sed -nE 's/^version: ([0-9.]+)\+.*/\1/p' pubspec.yaml); fi
+          IFS=. read -r a b c <<< "$v"
+          # Build number grows with the version (1.12.0 -> 11200), so each
+          # release installs over the last one on Android.
+          n=$(( ${a:-0} * 10000 + ${b:-0} * 100 + ${c:-0} ))
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "BUILD_FLAGS=--build-name=$v --build-number=$n" >> "$GITHUB_ENV"
+          echo "Building version $v ($n)"
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter build windows --release ${{ env.BUILD_FLAGS }}
       - name: Include the Visual C++ runtime so it runs on any PC
         shell: pwsh
         run: |
@@ -74,8 +104,6 @@ jobs:
       - name: Installer
         shell: pwsh
         run: |
-          $v = (Select-String -Path pubspec.yaml -Pattern '^version: (.+)\+').Matches[0].Groups[1].Value
-          $env:APP_VERSION = $v
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
@@ -96,9 +124,21 @@ jobs:
           channel: stable
           flutter-version: 3.50.1
           cache: true
+      - name: Work out the version to build
+        shell: bash
+        run: |
+          v="${RELEASE_VERSION#v}"
+          if [ -z "$v" ]; then v=$(sed -nE 's/^version: ([0-9.]+)\+.*/\1/p' pubspec.yaml); fi
+          IFS=. read -r a b c <<< "$v"
+          # Build number grows with the version (1.12.0 -> 11200), so each
+          # release installs over the last one on Android.
+          n=$(( ${a:-0} * 10000 + ${b:-0} * 100 + ${c:-0} ))
+          echo "APP_VERSION=$v" >> "$GITHUB_ENV"
+          echo "BUILD_FLAGS=--build-name=$v --build-number=$n" >> "$GITHUB_ENV"
+          echo "Building version $v ($n)"
       - run: flutter pub get
       # Unsigned: sign it on your own computer with Sideloadly/AltStore and a free Apple ID.
-      - run: flutter build ios --release --no-codesign
+      - run: flutter build ios --release --no-codesign $BUILD_FLAGS
       - name: Package unsigned IPA
         run: |
           mkdir Payload
