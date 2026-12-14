@@ -40,6 +40,13 @@ class _GameScreenState extends State<GameScreen> {
   Timer? _poll;
   final _songClock = Stopwatch();
 
+  // Keeps the music on the game's song: Spotify can drop "repeat one" and
+  // move on by itself when a song ends, which would put the game one song
+  // behind (and the next Next would skip a song).
+  Timer? _watch;
+  bool _starting = false;
+  int _playSeq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +57,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void dispose() {
     _stopPenaltyTimers();
+    _watch?.cancel();
     player.dispose().catchError((_) {});
     WakelockPlus.disable().catchError((_) {});
     super.dispose();
@@ -58,25 +66,64 @@ class _GameScreenState extends State<GameScreen> {
   Future<void> _start() async {
     await _playCurrent();
     if (r.penalty && !r.penaltyDone) _startPenalty();
-    // Loop the song so Spotify doesn't move on to the next one by itself.
-    try {
-      await player.setLoop(true);
-    } catch (_) {}
+    _watch = Timer.periodic(const Duration(seconds: 5), (_) => _keepOnSong());
   }
 
-  Future<void> _playCurrent() async {
+  Future<void> _playCurrent({bool resetClock = true}) async {
+    final seq = ++_playSeq;
+    _starting = true;
     setState(() {
       _playError = null;
       _paused = false;
+      _spotifyPlaying = true;
     });
-    _songClock
-      ..reset()
-      ..start();
+    if (resetClock) {
+      _songClock
+        ..reset()
+        ..start();
+    }
     try {
       await player.play(r.track, g.playlist);
+      // Loop the song so the player doesn't move on to the next one by
+      // itself. Set again for every song: Spotify turns "repeat one" off
+      // when a new song is started.
+      try {
+        await player.setLoop(true);
+      } catch (_) {}
     } catch (e) {
       if (mounted) setState(() => _playError = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      // Give the player a moment to report the new song before checking it.
+      Future.delayed(const Duration(seconds: 4), () {
+        if (seq == _playSeq) _starting = false;
+      });
     }
+  }
+
+  /// If the player moved on to another song by itself, bring the game's song
+  /// back (looping again), so one press of Next is always exactly one song.
+  /// During a hardcore penalty, the penalty poll does this check instead.
+  Future<void> _keepOnSong() async {
+    if (_starting || _ending || _playError != null || !mounted) return;
+    if (r.penalty && !r.penaltyDone) return;
+    final round = r;
+    try {
+      final st = await player.state();
+      if (st == null || !mounted || _starting || _ending || r != round) return;
+      if (!st.isPlayingTrack(round.track)) {
+        await _backToSong();
+      } else if (st.repeatState != null && st.repeatState != 'track') {
+        // Repeat got switched off: turn it back on before the song ends.
+        await player.setLoop(true);
+      }
+    } catch (_) {}
+  }
+
+  /// The song ended and the player went on to another one: play the game's
+  /// song again from the start.
+  Future<void> _backToSong() async {
+    if (_starting || _ending || !mounted) return;
+    await _playCurrent(resetClock: false);
   }
 
   Future<void> _togglePause() async {
@@ -173,17 +220,19 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _syncWithSpotify() async {
-    if (!r.penalty || r.penaltyDone) return;
+    // Right after a song starts the player may still report the last one.
+    if (!r.penalty || r.penaltyDone || _starting) return;
     try {
       final st = await player.state();
       if (st == null || !mounted || r.penaltyDone) return;
       _spotifyPlaying = st.isPlaying;
       _paused = !st.isPlaying;
       // Spotify moved to another song, or the song looped back to the start.
-      final otherSong = !r.track.isLocal && st.uri != null && st.uri != r.track.uri;
+      final otherSong = !st.isPlayingTrack(r.track);
       final looped = _lastProgressMs != null && st.progressMs + 3000 < _lastProgressMs!;
       if (otherSong || looped) {
         _finishPenalty();
+        if (otherSong) _backToSong();
         return;
       }
       _lastProgressMs = st.progressMs;
@@ -239,6 +288,7 @@ class _GameScreenState extends State<GameScreen> {
     if (_ending) return;
     _ending = true;
     _stopPenaltyTimers();
+    _watch?.cancel();
     try {
       await player.pause();
       await player.setLoop(false);
