@@ -218,6 +218,8 @@ class SpotifyApi {
       progressMs: (j['progress_ms'] as num?)?.toInt() ?? 0,
       durationMs: (item?['duration_ms'] as num?)?.toInt(),
       uri: item?['uri'] as String?,
+      linkedFromUri: (item?['linked_from'] as Map<String, dynamic>?)?['uri'] as String?,
+      repeatState: j['repeat_state'] as String?,
     );
   }
 }

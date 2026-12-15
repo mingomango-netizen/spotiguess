@@ -181,10 +181,24 @@ class PlaybackState {
   final int progressMs;
   final int? durationMs;
   final String? uri;
+
+  /// The song's original address when Spotify plays a regional copy of it.
+  final String? linkedFromUri;
+
+  /// Spotify's repeat mode ('off', 'context' or 'track'); null if unknown.
+  final String? repeatState;
+
   const PlaybackState({
     required this.isPlaying,
     required this.progressMs,
     this.durationMs,
     this.uri,
+    this.linkedFromUri,
+    this.repeatState,
   });
+
+  /// Whether this is [t] playing. Unknown when nothing (or a local file) is
+  /// playing, so that counts as yes: only a clearly different song is a no.
+  bool isPlayingTrack(Track t) =>
+      t.isLocal || uri == null || uri == t.uri || linkedFromUri == t.uri;
 }
