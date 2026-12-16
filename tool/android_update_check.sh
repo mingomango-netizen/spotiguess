@@ -25,6 +25,7 @@ if [ "$got" != "$want" ]; then
   exit 1
 fi
 
+launch() {
 adb logcat -c
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null
 # Give the app time to start and ask GitHub for the latest release.
@@ -51,6 +52,8 @@ echo "--- app log ---"; cat "$out/logcat.txt" | tail -40
 echo "--- text on screen ---"
 grep -oE '(text|content-desc)="[^"]+"' "$out/ui.xml" | sort -u | head -40 || true
 
+}
+launch
 if grep -qiE "is available" "$out/ui.xml"; then
   echo "::error::The app shows an update banner right after installing $want."
   grep -oiE '[^"]*is available[^"]*' "$out/ui.xml" | head -3
@@ -67,3 +70,16 @@ elif ! grep -qE '"(Spotiguess|Check for updates|More options)"' "$out/ui.xml"; t
   exit 1
 fi
 echo "OK: after installing $want the app does not offer an update."
+
+# Self-test: the older version must show the banner, or this check is blind.
+if [ -n "$old" ]; then
+  echo "Self-test: the older version should offer $want"
+  adb uninstall "$pkg" >/dev/null
+  adb install "$old" >/dev/null
+  launch
+  if ! grep -qiE "$want is available" "$out/ui.xml"; then
+    echo "::error::The older version didn't show an update banner, so this check can't see the banner."
+    exit 1
+  fi
+  echo "OK: the older version offers $want, so the check can see the banner."
+fi
