@@ -49,6 +49,9 @@ jobs:
         run: |
           v="${RELEASE_VERSION#v}"
           if [ -z "$v" ]; then v=$(sed -nE 's/^version: ([0-9.]+)\+.*/\1/p' pubspec.yaml); fi
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$v' should look like 1.14.0"; exit 1
+          fi
           IFS=. read -r a b c <<< "$v"
           # Build number grows with the version (1.12.0 -> 11200), so each
           # release installs over the last one on Android.
@@ -59,6 +62,15 @@ jobs:
       - run: flutter pub get
       - run: flutter build apk --release $BUILD_FLAGS
       - run: mkdir -p dist && cp build/app/outputs/flutter-apk/app-release.apk dist/Spotiguess-Android.apk
+      # Release gate: the app must call itself the version it is released as,
+      # or it keeps offering that release as an update after it's installed.
+      - name: Check the built app's version
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          built=$("$aapt2" dump badging dist/Spotiguess-Android.apk | sed -nE "s/.*versionName='([^']+)'.*/\1/p")
+          echo "Built APK says $built, release is $APP_VERSION"
+          [ "$built" = "$APP_VERSION" ] || { echo "::error::The APK says $built but this is $APP_VERSION"; exit 1; }
+          flutter test test/updater_test.dart --dart-define=RELEASE_VERSION=$APP_VERSION --dart-define=BUILT_VERSION=$built
       - uses: actions/upload-artifact@v4
         with:
           name: Spotiguess-android
@@ -78,6 +90,9 @@ jobs:
         run: |
           v="${RELEASE_VERSION#v}"
           if [ -z "$v" ]; then v=$(sed -nE 's/^version: ([0-9.]+)\+.*/\1/p' pubspec.yaml); fi
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$v' should look like 1.14.0"; exit 1
+          fi
           IFS=. read -r a b c <<< "$v"
           # Build number grows with the version (1.12.0 -> 11200), so each
           # release installs over the last one on Android.
@@ -87,6 +102,12 @@ jobs:
           echo "Building version $v ($n)"
       - run: flutter pub get
       - run: flutter build windows --release ${{ env.BUILD_FLAGS }}
+      - name: Check the built app's version
+        shell: pwsh
+        run: |
+          $built = (Get-Item build/windows/x64/runner/Release/spotiguess.exe).VersionInfo.ProductVersion.Split('+')[0]
+          Write-Host "Built exe says $built, release is $env:APP_VERSION"
+          if ($built -ne $env:APP_VERSION) { Write-Host "::error::The Windows app says $built but this is $env:APP_VERSION"; exit 1 }
       - name: Include the Visual C++ runtime so it runs on any PC
         shell: pwsh
         run: |
@@ -129,6 +150,9 @@ jobs:
         run: |
           v="${RELEASE_VERSION#v}"
           if [ -z "$v" ]; then v=$(sed -nE 's/^version: ([0-9.]+)\+.*/\1/p' pubspec.yaml); fi
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$v' should look like 1.14.0"; exit 1
+          fi
           IFS=. read -r a b c <<< "$v"
           # Build number grows with the version (1.12.0 -> 11200), so each
           # release installs over the last one on Android.
@@ -139,6 +163,11 @@ jobs:
       - run: flutter pub get
       # Unsigned: sign it on your own computer with Sideloadly/AltStore and a free Apple ID.
       - run: flutter build ios --release --no-codesign $BUILD_FLAGS
+      - name: Check the built app's version
+        run: |
+          built=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/ios/iphoneos/Runner.app/Info.plist)
+          echo "Built iPhone app says $built, release is $APP_VERSION"
+          [ "$built" = "$APP_VERSION" ] || { echo "::error::The iPhone app says $built but this is $APP_VERSION"; exit 1; }
       - name: Package unsigned IPA
         run: |
           mkdir Payload
@@ -178,3 +207,28 @@ jobs:
             - **Windows installer:** `Spotiguess-Setup.exe`. No admin rights needed. Windows may show "Windows protected your PC": click *More info* > *Run anyway*.
             - **Windows portable:** `Spotiguess-Windows-portable.zip`. Unzip anywhere and run `spotiguess.exe`.
             - **iPhone:** `Spotiguess-unsigned.ipa`. Install with [Sideloadly](https://sideloadly.io) or AltStore using your Apple ID (free accounts re-sign every 7 days).
+
+  # After publishing, install the release on an Android emulator (over the
+  # previous one) and make sure it doesn't offer itself as an update.
+  update-check:
+    needs: release
+    uses: ./.github/workflows/update-check.yml
+    with:
+      version: ${{ inputs.version != '' && inputs.version || github.ref_name }}
+
+  # If that check fails, turn the release into a pre-release so no one is
+  # offered it until it's fixed.
+  pull-bad-release:
+    needs: [release, update-check]
+    if: always() && needs.release.result == 'success' && needs.update-check.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.version != '' && format('v{0}', inputs.version) || github.ref_name }}
+    steps:
+      - run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$(gh api repos/$GITHUB_REPOSITORY/releases/tags/$TAG --jq .id)" -F prerelease=true
+          echo "::error::$TAG kept offering itself as an update, so it was marked as a pre-release."
+          exit 1

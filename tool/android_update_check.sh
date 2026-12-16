@@ -34,9 +34,13 @@ for i in $(seq 1 30); do
   adb logcat -d -s flutter:I > "$out/logcat.txt" || true
   if grep -q "Spotiguess update check:" "$out/logcat.txt"; then found=1; break; fi
 done
-adb exec-out uiautomator dump /dev/tty > "$out/ui.xml" 2>/dev/null || true
+sleep 5
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null 2>&1 || touch "$out/ui.xml"
 adb exec-out screencap -p > "$out/screen.png" || true
-cat "$out/logcat.txt" | grep -i "update" || true
+echo "--- app log ---"; cat "$out/logcat.txt" | tail -40
+echo "--- text on screen ---"
+grep -oE '(text|content-desc)="[^"]+"' "$out/ui.xml" | sort -u | head -40 || true
 
 if grep -qiE "is available" "$out/ui.xml"; then
   echo "::error::The app shows an update banner right after installing $want."
