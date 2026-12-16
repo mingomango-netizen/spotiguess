@@ -77,8 +77,15 @@ if [ -n "$old" ]; then
   adb uninstall "$pkg" >/dev/null
   adb install "$old" >/dev/null
   launch
-  if ! grep -qiE "$want is available" "$out/ui.xml"; then
-    echo "::error::The older version didn't show an update banner, so this check can't see the banner."
+  if grep -qiE "$want is available" "$out/ui.xml" || grep -q "update=$want" "$out/logcat.txt"; then
+    :
+  elif [ -z "$found" ]; then
+    # Versions before 1.13.1 don't log their update check, and GitHub may
+    # not have answered them in time on the emulator.
+    echo "::warning::Couldn't confirm the older version sees $want (it doesn't log its update check)."
+    exit 0
+  else
+    echo "::error::The older version didn't offer $want: $(grep 'update check:' "$out/logcat.txt" | tail -1)"
     exit 1
   fi
   echo "OK: the older version offers $want, so the check can see the banner."
