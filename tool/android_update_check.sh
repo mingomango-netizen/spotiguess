@@ -34,9 +34,18 @@ for i in $(seq 1 30); do
   adb logcat -d -s flutter:I > "$out/logcat.txt" || true
   if grep -q "Spotiguess update check:" "$out/logcat.txt"; then found=1; break; fi
 done
-sleep 5
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null 2>&1 || touch "$out/ui.xml"
+dump() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null 2>&1 || touch "$out/ui.xml"
+}
+sleep 5; dump
+# First launch asks about hiding the song name; close it to see the home screen.
+b=$(grep -oE 'content-desc="Not now"[^>]*bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' "$out/ui.xml" | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ' || true)
+if [ -n "$b" ]; then
+  read -r x1 y1 x2 y2 <<< "$b"
+  adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
+  sleep 3; dump
+fi
 adb exec-out screencap -p > "$out/screen.png" || true
 echo "--- app log ---"; cat "$out/logcat.txt" | tail -40
 echo "--- text on screen ---"
@@ -53,7 +62,7 @@ if [ -n "$found" ]; then
     echo "::error::$line"
     exit 1
   fi
-elif ! grep -q "Spotiguess" "$out/ui.xml"; then
+elif ! grep -qE '"(Spotiguess|Check for updates|More options)"' "$out/ui.xml"; then
   echo "::error::The app didn't open on the emulator, so the update check couldn't be tested."
   exit 1
 fi
