@@ -1,0 +1,59 @@
+name: Update check
+
+# Installs a published Android release on an emulator, opens it against the
+# real GitHub releases and fails if it still offers an update. The build
+# workflow runs this after every release; it can also be run by hand.
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release to check (e.g. 1.13.0)'
+        required: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the release and the one before it
+        run: |
+          v="${VERSION#v}"
+          gh release download "v$v" -R "$GITHUB_REPOSITORY" -p Spotiguess-Android.apk -O new.apk
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.draft|not) | select(.prerelease|not) | .tag_name | select(. != \"v$v\")][0]")
+          if [ -n "$prev" ]; then
+            gh release download "$prev" -R "$GITHUB_REPOSITORY" -p Spotiguess-Android.apk -O old.apk && echo "OLD=old.apk" >> "$GITHUB_ENV"
+          fi
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "GitHub's latest release is $latest"
+          if [ "$latest" != "v$v" ]; then
+            echo "::error::GitHub's latest release is $latest, not v$v."
+            exit 1
+          fi
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install on an emulator and check for an update prompt
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tool/android_update_check.sh "$VERSION" new.apk "$OLD"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-check
+          path: update-check/
+

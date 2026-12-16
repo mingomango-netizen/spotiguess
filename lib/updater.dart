@@ -41,16 +41,41 @@ String? assetNameForPlatform() {
   return null; // iPhone: sideloaded apps can't install updates themselves
 }
 
-/// Picks the update out of GitHub's "latest release" answer, if it's newer.
-UpdateInfo? parseRelease(Map<String, dynamic> j, String current, String? assetName) {
+/// The release file this platform's copy comes from. A release without it
+/// (e.g. the iPhone build didn't finish) is not offered, since there would be
+/// nothing new to install and the prompt would never go away.
+String? requiredAssetForPlatform() {
+  if (kIsWeb) return null;
+  if (Platform.isIOS) return 'Spotiguess-unsigned.ipa';
+  return assetNameForPlatform();
+}
+
+/// Picks the update out of one GitHub release, if it's newer than [current]
+/// and (when [requiredAsset] is given) has that file to install.
+UpdateInfo? parseRelease(Map<String, dynamic> j, String current, String? assetName,
+    {String? requiredAsset}) {
   final tag = j['tag_name'] as String? ?? '';
   if (tag.isEmpty || j['draft'] == true || j['prerelease'] == true) return null;
   if (compareVersions(tag, current) <= 0) return null;
+  final assets = (j['assets'] as List? ?? const []).cast<Map>();
+  if (requiredAsset != null && !assets.any((a) => a['name'] == requiredAsset)) return null;
   String? url;
-  for (final a in (j['assets'] as List? ?? const [])) {
+  for (final a in assets) {
     if (a['name'] == assetName) url = a['browser_download_url'] as String?;
   }
   return UpdateInfo(tag.replaceFirst(RegExp(r'^v'), ''), j['html_url'] as String? ?? Updater.releasesPage, url);
+}
+
+/// The newest release in GitHub's release list that this device can update
+/// to, or null if it's up to date.
+UpdateInfo? pickUpdate(List releases, String current, String? assetName, {String? requiredAsset}) {
+  UpdateInfo? best;
+  for (final r in releases) {
+    final u = parseRelease((r as Map).cast<String, dynamic>(), current, assetName,
+        requiredAsset: requiredAsset);
+    if (u != null && (best == null || compareVersions(u.version, best.version) > 0)) best = u;
+  }
+  return best;
 }
 
 class Updater {
@@ -76,13 +101,22 @@ class Updater {
     final c = client ?? http.Client();
     try {
       final res = await c
-          .get(Uri.parse('https://api.github.com/repos/$repo/releases/latest'),
+          .get(Uri.parse('https://api.github.com/repos/$repo/releases?per_page=10'),
               headers: {'Accept': 'application/vnd.github+json'})
           .timeout(const Duration(seconds: 10));
-      if (res.statusCode != 200) return null;
-      return parseRelease(jsonDecode(res.body) as Map<String, dynamic>, await currentVersion(),
-          assetNameForPlatform());
-    } catch (_) {
+      if (res.statusCode != 200) {
+        debugPrint('Spotiguess update check: GitHub answered ${res.statusCode}');
+        return null;
+      }
+      final current = await currentVersion();
+      final u = pickUpdate(jsonDecode(res.body) as List, current, assetNameForPlatform(),
+          requiredAsset: requiredAssetForPlatform());
+      // The release check on CI reads this line from the emulator's log.
+      // ignore: avoid_print
+      print('Spotiguess update check: current=$current update=${u?.version ?? 'none'}');
+      return u;
+    } catch (e) {
+      debugPrint('Spotiguess update check failed: $e');
       return null;
     } finally {
       if (client == null) c.close();

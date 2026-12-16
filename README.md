@@ -21,3 +21,15 @@ secrets with the signing key: `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEY_PASSWOR
 
 The iPhone build is unsigned. Install it with Sideloadly or AltStore and your Apple ID
 (free accounts need to re-sign every 7 days).
+
+## Release checks
+
+Every release is checked before and after it's published, so an installed app
+never keeps offering the version it already is:
+
+- Each build (Android, Windows, iPhone) must report exactly the release version.
+- After publishing, `update-check.yml` installs the new APK over the previous
+  one on an Android emulator, opens it against the real GitHub releases and
+  fails if it still shows an update banner. If it fails, the release is turned
+  into a pre-release so no one is offered it.
+- The app only offers a release that has a download for its own device.
