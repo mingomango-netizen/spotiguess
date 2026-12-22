@@ -78,7 +78,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                     headerSliverBuilder: (context, _) => [
                       SliverToBoxAdapter(
                         child: Column(children: [
-                          _Summary(tracks: s.tracks),
+                          _Summary(tracks: s.tracks, note: s.tracksNote),
                           SwitchListTile(
                             title: const Text('Advanced: guess the album year'),
                             subtitle: const Text('2 points for the exact year, 1 if within 2 years'),
@@ -139,7 +139,8 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
 
 class _Summary extends StatelessWidget {
   final List<Track> tracks;
-  const _Summary({required this.tracks});
+  final String? note;
+  const _Summary({required this.tracks, this.note});
 
   @override
   Widget build(BuildContext context) {
@@ -151,6 +152,7 @@ class _Summary extends StatelessWidget {
         '${tracks.length} songs loaded'
         '${local > 0 ? ', including $local of your own (local) files' : ''}.'
         '${noYear > 0 ? ' $noYear have no year, so they\'ll skip the year question.' : ''}\n'
+        '${note == null ? '' : '$note\n'}'
         'Below are the answers the dropdowns will offer.',
       ),
     );

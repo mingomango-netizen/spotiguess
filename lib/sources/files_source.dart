@@ -16,6 +16,7 @@ import 'musicbrainz.dart';
 /// Music files in folders you pick on this device. Each folder is a playlist.
 class FilesSource {
   static const _kFolders = 'music_folders';
+  static const _notFound = 'not found';
   List<String> folders = [];
 
   /// Look up missing artist/album/year/cover online (MusicBrainz).
@@ -130,15 +131,17 @@ class FilesSource {
       final t = tracks[i];
       final key = 'mb_${md5.convert(utf8.encode(t.uri))}';
       OnlineInfo? info;
-      final cached = prefs.getString(key);
+      var cached = prefs.getString(key);
+      // Older versions also saved this when MusicBrainz was just busy.
+      if (cached == 'none') cached = null;
       if (cached != null) {
-        if (cached != 'none') info = OnlineInfo.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+        if (cached != _notFound) info = OnlineInfo.fromJson(jsonDecode(cached) as Map<String, dynamic>);
       } else if (!networkDown) {
         try {
           info = await musicBrainz.lookup(t.name, t.hasArtist ? t.artists.first : null);
-          await prefs.setString(key, info == null ? 'none' : jsonEncode(info.toJson()));
+          await prefs.setString(key, info == null ? _notFound : jsonEncode(info.toJson()));
         } catch (_) {
-          networkDown = true; // offline: stop trying, use what the files have
+          networkDown = true; // offline or busy: stop trying, use what the files have
         }
       }
       if (info != null) tracks[i] = mergeOnline(t, info);
@@ -162,23 +165,47 @@ Track mergeOnline(Track t, OnlineInfo i) => Track(
       isPlayable: t.isPlayable,
     );
 
+/// Files the tag reader accepts that are nearly always videos.
+const _videoExtensions = {'.mp4', '.mov', '.mkv'};
+
 List<String> listMusicFiles(List<String> dirs) {
-  final exts = supportedFileExtensions.map((e) => e.toLowerCase()).toList();
-  final out = <String>[];
-  for (final d in dirs) {
-    final dir = Directory(d);
-    if (!dir.existsSync()) continue;
+  final exts = supportedFileExtensions
+      .map((e) => e.toLowerCase())
+      .where((e) => !_videoExtensions.contains(e))
+      .toList();
+  final out = <String>{}; // a set, because added folders can overlap
+  void walk(Directory dir) {
+    final List<FileSystemEntity> entries;
     try {
-      for (final e in dir.listSync(recursive: true, followLinks: false)) {
-        if (e is File) {
-          final l = e.path.toLowerCase();
-          if (exts.any(l.endsWith) && !l.contains('${Platform.pathSeparator}.')) out.add(e.path);
-        }
+      entries = dir.listSync(followLinks: false);
+    } catch (_) {
+      return; // a folder we may not read: skip just that one
+    }
+    for (final e in entries) {
+      if (e is Directory) {
+        walk(e);
+      } else if (e is File) {
+        final l = e.path.toLowerCase();
+        if (exts.any(l.endsWith) && !l.contains('${Platform.pathSeparator}.')) out.add(e.path);
       }
-    } catch (_) {}
+    }
   }
-  out.sort();
-  return out;
+
+  for (final d in dirs) {
+    walk(Directory(d));
+  }
+  return out.toList()..sort();
+}
+
+/// Whether the files in this folder start with track numbers ("01 Title"),
+/// so "12 Title" next to them is track 12 and not part of the name.
+bool _hasTrackNumbers(Directory dir) {
+  try {
+    return dir.listSync(followLinks: false).any(
+        (e) => e is File && RegExp(r'^0\d[\s.\-_]').hasMatch(e.path.split(RegExp(r'[\\/]')).last));
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Splits "A; B" or "A / B" style tags into separate artists.
@@ -193,11 +220,13 @@ List<String> splitArtists(String? raw) {
 
 List<Map<String, Object?>> readTagsForPaths(List<String> paths, String coverDir) {
   final out = <Map<String, Object?>>[];
+  final numbered = <String, bool>{};
   for (final path in paths) {
     final file = File(path);
     final fileName = path.split(RegExp(r'[\\/]')).last;
     final baseName = fileName.contains('.') ? fileName.substring(0, fileName.lastIndexOf('.')) : fileName;
-    final parsed = parseFileName(baseName);
+    final parsed = parseFileName(baseName,
+        trackNumbers: numbered.putIfAbsent(file.parent.path, () => _hasTrackNumbers(file.parent)));
     String title = parsed.title;
     List<String> artists = [];
     String album = '';
