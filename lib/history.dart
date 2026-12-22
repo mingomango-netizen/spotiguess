@@ -92,13 +92,21 @@ class GameHistory {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(_key);
     if (raw == null) return [];
+    final List list;
     try {
-      return (jsonDecode(raw) as List)
-          .map((e) => GameRecord.fromJson(e as Map<String, dynamic>))
-          .toList();
+      list = jsonDecode(raw) as List;
     } catch (_) {
       return [];
     }
+    final out = <GameRecord>[];
+    for (final e in list) {
+      try {
+        out.add(GameRecord.fromJson(e as Map<String, dynamic>));
+      } catch (_) {
+        // Skip a damaged entry, keep the rest.
+      }
+    }
+    return out;
   }
 
   /// Saves a game. Returns true if it's a new best score for that playlist.
@@ -106,10 +114,23 @@ class GameHistory {
     final all = await load();
     final prevBest = bestFor(all, r.playlistId);
     all.insert(0, r);
-    if (all.length > maxRecords) all.removeRange(maxRecords, all.length);
+    _trim(all);
     final p = await SharedPreferences.getInstance();
     await p.setString(_key, jsonEncode(all.map((e) => e.toJson()).toList()));
     return prevBest != null && r.points > prevBest.points;
+  }
+
+  /// Drops the oldest games over the limit, but never a playlist's best one.
+  static void _trim(List<GameRecord> all) {
+    if (all.length <= maxRecords) return;
+    final best = <String, GameRecord>{};
+    for (final r in all) {
+      final b = best[r.playlistId];
+      if (b == null || r.points > b.points) best[r.playlistId] = r;
+    }
+    for (var i = all.length - 1; i >= 0 && all.length > maxRecords; i--) {
+      if (!identical(best[all[i].playlistId], all[i])) all.removeAt(i);
+    }
   }
 
   static GameRecord? bestFor(List<GameRecord> all, String playlistId) {

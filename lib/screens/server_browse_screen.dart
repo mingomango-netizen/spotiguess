@@ -38,16 +38,18 @@ class _ServerFolderScreenState extends State<ServerFolderScreen> {
     try {
       if (widget.folder == null) {
         final r = await server.rootFolders();
+        if (!mounted) return;
         setState(() => _items = r);
       } else {
         final r = await server.listFolder(widget.folder!.id);
+        if (!mounted) return;
         setState(() {
           _items = r.folders;
           _songsHere = r.songs;
         });
       }
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
@@ -114,8 +116,12 @@ class _ServerArtistsScreenState extends State<ServerArtistsScreen> {
   void initState() {
     super.initState();
     context.read<AppState>().server.artists().then(
-          (v) => setState(() => _all = v),
-          onError: (e) => setState(() => _error = '$e'),
+          (v) {
+            if (mounted) setState(() => _all = v);
+          },
+          onError: (e) {
+            if (mounted) setState(() => _error = '$e');
+          },
         );
   }
 

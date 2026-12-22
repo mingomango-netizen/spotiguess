@@ -10,7 +10,12 @@ class UpdateBanner extends StatefulWidget {
   State<UpdateBanner> createState() => UpdateBannerState();
 }
 
-class UpdateBannerState extends State<UpdateBanner> {
+class UpdateBannerState extends State<UpdateBanner> with AutomaticKeepAliveClientMixin {
+  /// Stay alive when scrolled away, or "Later" and a download would be
+  /// forgotten and the check would run again on the way back.
+  @override
+  bool get wantKeepAlive => true;
+
   UpdateInfo? _update;
   bool _hidden = false;
   double? _progress;
@@ -24,7 +29,14 @@ class UpdateBannerState extends State<UpdateBanner> {
 
   /// Checks GitHub. With [tellIfNone], says so when you're already up to date.
   Future<void> check({bool tellIfNone = false}) async {
-    final u = await Updater.check();
+    final UpdateInfo? u;
+    try {
+      u = await Updater.check(orThrow: tellIfNone);
+    } catch (_) {
+      if (!mounted) return;
+      _say('Couldn\'t check for updates. Check your connection and try again.');
+      return;
+    }
     if (!mounted) return;
     setState(() {
       _update = u;
@@ -33,12 +45,15 @@ class UpdateBannerState extends State<UpdateBanner> {
     if (u == null && tellIfNone) {
       final v = await Updater.currentVersion();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(Updater.supported
-              ? 'You have the latest version ($v).'
-              : 'This copy doesn\'t update itself. Download new versions from GitHub.')));
+      _say(Updater.supported
+          ? 'You have the latest version ($v).'
+          : 'This copy doesn\'t update itself. Download new versions from GitHub.');
     }
   }
+
+  void _say(String message) => ScaffoldMessenger.of(context)
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _install() async {
     setState(() {
@@ -62,6 +77,7 @@ class UpdateBannerState extends State<UpdateBanner> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final u = _update;
     if (u == null || _hidden) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;

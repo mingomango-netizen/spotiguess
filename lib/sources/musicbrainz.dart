@@ -46,11 +46,20 @@ class MusicBrainz {
   Future<OnlineInfo?> lookup(String title, String? artist) async {
     String q(String s) => s.replaceAll('"', ' ').replaceAll('\\', ' ');
     final query = 'recording:"${q(title)}"${artist != null ? ' AND artist:"${q(artist)}"' : ''}';
-    await _wait();
-    final res = await client.get(
+    Future<http.Response> ask() => client.get(
       Uri.https('musicbrainz.org', '/ws/2/recording', {'query': query, 'fmt': 'json', 'limit': '10'}),
       headers: {'User-Agent': 'Spotiguess/1.7 (personal song guessing game)', 'Accept': 'application/json'},
     ).timeout(const Duration(seconds: 15));
+    bool busy(int status) => status == 429 || status >= 500;
+    await _wait();
+    var res = await ask();
+    if (busy(res.statusCode)) {
+      await Future.delayed(gap * 2);
+      await _wait();
+      res = await ask();
+    }
+    // Busy is not the same as "not found": the caller tries again next time.
+    if (busy(res.statusCode)) throw http.ClientException('MusicBrainz answered ${res.statusCode}');
     if (res.statusCode != 200) return null;
     final recs = ((jsonDecode(utf8.decode(res.bodyBytes)) as Map)['recordings'] as List?) ?? const [];
     final wantTitle = _norm(title);
@@ -96,8 +105,14 @@ class MusicBrainz {
 }
 
 /// "Artist - Title" style file names, used when a file has no tags.
-({String? artist, String title}) parseFileName(String baseName) {
-  final cleaned = baseName.replaceFirst(RegExp(r'^\d{1,3}[\s.\-_]+'), '').trim();
+/// Track numbers in front are dropped, but only when they look like one: a
+/// number that may belong to the name ("99 Problems", "50 Cent - ...") stays,
+/// unless [trackNumbers] says the files in this folder are numbered.
+({String? artist, String title}) parseFileName(String baseName, {bool trackNumbers = false}) {
+  final number = trackNumbers
+      ? RegExp(r'^\d{1,3}[\s.\-_]+')
+      : RegExp(r'^(?:0\d{1,2}[\s.\-_]+|\d{1,3}(?:\s*[._](?!\d)\s*|\s+-\s+))');
+  final cleaned = baseName.replaceFirst(number, '').trim();
   final i = cleaned.indexOf(' - ');
   if (i > 0) {
     return (artist: cleaned.substring(0, i).trim(), title: cleaned.substring(i + 3).trim());

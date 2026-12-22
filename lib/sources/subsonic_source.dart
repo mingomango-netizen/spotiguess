@@ -79,9 +79,8 @@ class SubsonicSource {
 
   /// Nextcloud users paste their Nextcloud address or the full API address.
   String get _apiBase {
-    final u = url!;
-    if (u.contains('/rest')) return u.substring(0, u.indexOf('/rest'));
-    return u;
+    final m = RegExp(r'^(https?://[^/]+.*?)/rest(?:/.*)?$').firstMatch(url!);
+    return m?.group(1) ?? url!;
   }
 
   Uri _uri(String method, [Map<String, String> extra = const {}]) {
@@ -140,15 +139,31 @@ class SubsonicSource {
 
   // ---- Browsing ----
 
+  /// Stands for the songs that sit next to the top-level folders.
+  static const _looseId = 'spotiguess-loose';
+
+  /// Songs directly in the top level of the library, outside any folder.
+  Future<List> _looseSongs() async {
+    final j = await _get('getMusicFolders');
+    final out = <dynamic>[];
+    for (final f in ((j['musicFolders'] as Map?)?['musicFolder'] as List?) ?? const []) {
+      final idx = await _get('getIndexes', {'musicFolderId': '${(f as Map)['id']}'});
+      out.addAll(((idx['indexes'] as Map?)?['child'] as List?) ?? const []);
+    }
+    return out;
+  }
+
   /// Top-level folders of the library (from the server's folder view).
   Future<List<BrowseEntry>> rootFolders() async {
     final j = await _get('getMusicFolders');
     final folders = ((j['musicFolders'] as Map?)?['musicFolder'] as List?) ?? const [];
     final out = <BrowseEntry>[];
+    var loose = false;
     for (final f in folders) {
       final fid = '${(f as Map)['id']}';
       final idx = await _get('getIndexes', {'musicFolderId': fid});
       final indexes = (idx['indexes'] as Map?) ?? const {};
+      if (((indexes['child'] as List?) ?? const []).isNotEmpty) loose = true;
       for (final group in (indexes['index'] as List?) ?? const []) {
         for (final a in ((group as Map)['artist'] as List?) ?? const []) {
           final m = a as Map;
@@ -157,11 +172,13 @@ class SubsonicSource {
       }
     }
     out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    if (loose) out.add(const BrowseEntry(id: _looseId, name: 'Songs not in a folder', isFolder: true));
     return out;
   }
 
   /// Sub-folders of a folder, plus how many songs sit directly in it.
   Future<({List<BrowseEntry> folders, int songs})> listFolder(String id) async {
+    if (id == _looseId) return (folders: <BrowseEntry>[], songs: (await _looseSongs()).length);
     final j = await _get('getMusicDirectory', {'id': id});
     final children = ((j['directory'] as Map?)?['child'] as List?) ?? const [];
     final folders = <BrowseEntry>[];
@@ -199,7 +216,34 @@ class SubsonicSource {
 
   // ---- Loading songs ----
 
+  /// Albums or folders that couldn't be loaded the last time.
+  int lastFailed = 0;
+
+  /// Loads several things at once. One that keeps failing is left out and
+  /// counted in [lastFailed]; if all of them fail, so does this.
+  Future<List<Map<String, dynamic>>> _getAll(String method, List<String> ids) async {
+    Object? error;
+    Future<Map<String, dynamic>?> one(String id) async {
+      try {
+        return await _get(method, {'id': id});
+      } catch (_) {
+        try {
+          return await _get(method, {'id': id});
+        } catch (e) {
+          error = e;
+          return null;
+        }
+      }
+    }
+
+    final res = (await Future.wait(ids.map(one))).nonNulls.toList();
+    if (error != null && res.isEmpty) throw error!;
+    lastFailed += ids.length - res.length;
+    return res;
+  }
+
   Future<List<Track>> tracks(PlaylistInfo p, {void Function(int, int)? onProgress}) async {
+    lastFailed = 0;
     List songs;
     if (p.id == 'sub:all') {
       songs = await _wholeLibrary(onProgress);
@@ -250,7 +294,7 @@ class SubsonicSource {
     const parallel = 6;
     for (var i = 0; i < albumIds.length; i += parallel) {
       final batch = albumIds.skip(i).take(parallel);
-      final res = await Future.wait(batch.map((id) => _get('getAlbum', {'id': id})));
+      final res = await _getAll('getAlbum', batch.toList());
       for (final j in res) {
         out.addAll(((j['album'] as Map?)?['song'] as List?) ?? const []);
       }
@@ -262,6 +306,7 @@ class SubsonicSource {
 
   /// All songs in a folder and its sub-folders.
   Future<List> _folderSongs(String rootId, void Function(int, int)? onProgress) async {
+    if (rootId == _looseId) return _looseSongs();
     final out = <dynamic>[];
     var queue = [rootId];
     final visited = <String>{};
@@ -270,7 +315,7 @@ class SubsonicSource {
       const parallel = 6;
       for (var i = 0; i < queue.length; i += parallel) {
         final batch = queue.skip(i).take(parallel).where(visited.add).toList();
-        final res = await Future.wait(batch.map((id) => _get('getMusicDirectory', {'id': id})));
+        final res = await _getAll('getMusicDirectory', batch);
         for (final j in res) {
           for (final c in ((j['directory'] as Map?)?['child'] as List?) ?? const []) {
             final m = c as Map;
@@ -288,6 +333,14 @@ class SubsonicSource {
     return out;
   }
 
+  /// A song without a title gets its file name, like music files do.
+  static String _title(Map<String, dynamic> m) {
+    final title = (m['title'] as String?)?.trim() ?? '';
+    if (title.isNotEmpty) return title;
+    final file = ((m['path'] as String?) ?? '').split('/').last.replaceFirst(RegExp(r'\.\w+$'), '').trim();
+    return file.isEmpty ? 'Untitled' : file;
+  }
+
   Track _toTrack(Map<String, dynamic> m, int position) {
     final id = '${m['id']}';
     // Newer servers list each artist separately.
@@ -303,7 +356,7 @@ class SubsonicSource {
     return Track(
       uri: 'subsonic:$id',
       mediaUrl: streamUrl(id),
-      name: ((m['title'] as String?) ?? 'Untitled').trim(),
+      name: _title(m),
       artists: artists,
       album: ((m['album'] as String?) ?? '').trim(),
       year: year != null && year > 1000 ? '$year' : null,

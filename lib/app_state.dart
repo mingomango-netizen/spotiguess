@@ -36,6 +36,7 @@ class AppState extends ChangeNotifier {
     source = k;
     playlists = [];
     playlistsError = null;
+    loadingPlaylists = false; // whatever was loading belongs to the old source
     notifyListeners();
     (await SharedPreferences.getInstance()).setString('source', k.name);
     if (sourceReady) await loadPlaylists();
@@ -69,7 +70,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> disconnectServer() async {
     await server.disconnect();
-    playlists = [];
+    if (source == SourceKind.server) {
+      playlists = [];
+      playlistsError = null;
+    }
     notifyListeners();
   }
 
@@ -85,6 +89,9 @@ class AppState extends ChangeNotifier {
   GuessLibrary? library;
   bool loadingTracks = false;
   String? tracksError;
+
+  /// Something to know about the loaded songs, e.g. albums that failed.
+  String? tracksNote;
 
   List<SpotifyDevice> devices = [];
   String? selectedDeviceId;
@@ -248,6 +255,7 @@ class AppState extends ChangeNotifier {
       if (forSource != source) return;
       playlists = list;
     } catch (e) {
+      if (forSource != source) return;
       playlistsError = '$e'.replaceFirst('Exception: ', '');
     }
     loadingPlaylists = false;
@@ -265,6 +273,7 @@ class AppState extends ChangeNotifier {
     library = null;
     loadingTracks = true;
     tracksError = null;
+    tracksNote = null;
     loadDone = 0;
     loadTotal = p.trackCount ?? 0;
     loadPhase = null;
@@ -288,6 +297,10 @@ class AppState extends ChangeNotifier {
             : await server.tracks(p, onProgress: progress);
         if (selectedPlaylist != p) return;
         tracks = loaded;
+        final missed = source == SourceKind.server ? server.lastFailed : 0;
+        if (missed > 0) {
+          tracksNote = '$missed ${missed == 1 ? 'album or folder' : 'albums or folders'} couldn\'t be loaded from the server.';
+        }
         library = GuessLibrary.fromTracks(tracks);
       } catch (e) {
         if (selectedPlaylist != p) return;
@@ -340,9 +353,10 @@ class AppState extends ChangeNotifier {
     try {
       devices = await api.devices();
       // Keep the saved choice if it's still there, otherwise use the active one.
-      if (selectedDevice == null && devices.isNotEmpty) {
-        final active = devices.where((d) => d.isActive);
-        selectedDeviceId = (active.isNotEmpty ? active.first : devices.first).id;
+      // Restricted devices can't be controlled by apps, so never pick those.
+      final usable = devices.where((d) => !d.isRestricted);
+      if (selectedDevice == null && usable.isNotEmpty) {
+        selectedDeviceId = usable.firstWhere((d) => d.isActive, orElse: () => usable.first).id;
       }
     } catch (e) {
       devicesError = '$e'.replaceFirst('Exception: ', '');

@@ -79,12 +79,16 @@ UpdateInfo? pickUpdate(List releases, String current, String? assetName, {String
 }
 
 class Updater {
+  @visibleForTesting
+  static bool? supportedForTest;
+
   static const repo = 'mingomango-netizen/spotiguess';
   static const releasesPage = 'https://github.com/$repo/releases/latest';
 
   /// The portable Windows zip ships a "portable.txt" next to the exe; that
   /// copy never checks for updates.
   static bool get supported {
+    if (supportedForTest != null) return supportedForTest!;
     if (kIsWeb) return false;
     if (Platform.isWindows) {
       final dir = File(Platform.resolvedExecutable).parent.path;
@@ -95,8 +99,9 @@ class Updater {
 
   static Future<String> currentVersion() async => (await PackageInfo.fromPlatform()).version;
 
-  /// Asks GitHub for the latest release. Returns null if up to date or offline.
-  static Future<UpdateInfo?> check({http.Client? client}) async {
+  /// Asks GitHub for the latest release. Returns null if up to date. When
+  /// GitHub can't be asked, also returns null, or throws if [orThrow] is set.
+  static Future<UpdateInfo?> check({http.Client? client, bool orThrow = false}) async {
     if (!supported) return null;
     final c = client ?? http.Client();
     try {
@@ -106,6 +111,7 @@ class Updater {
           .timeout(const Duration(seconds: 10));
       if (res.statusCode != 200) {
         debugPrint('Spotiguess update check: GitHub answered ${res.statusCode}');
+        if (orThrow) throw Exception('GitHub answered ${res.statusCode}');
         return null;
       }
       final current = await currentVersion();
@@ -117,6 +123,7 @@ class Updater {
       return u;
     } catch (e) {
       debugPrint('Spotiguess update check failed: $e');
+      if (orThrow) rethrow;
       return null;
     } finally {
       if (client == null) c.close();

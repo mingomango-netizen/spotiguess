@@ -28,7 +28,7 @@ Script? _scriptOf(int c) {
     return Script.korean;
   }
   if (c >= 0x0400 && c <= 0x052F) return Script.cyrillic;
-  if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB50 && c <= 0xFEFF)) {
+  if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB50 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC)) {
     return Script.arabic;
   }
   if (c >= 0x0590 && c <= 0x05FF) return Script.hebrew;

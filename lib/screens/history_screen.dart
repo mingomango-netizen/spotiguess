@@ -23,7 +23,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   void initState() {
     super.initState();
-    GameHistory.load().then((v) => setState(() => _all = v));
+    GameHistory.load().then((v) {
+      if (mounted) setState(() => _all = v);
+    });
   }
 
   Future<void> _clear() async {
@@ -40,7 +42,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
     if (ok != true) return;
     await GameHistory.clear();
-    setState(() => _all = []);
+    if (mounted) setState(() => _all = []);
   }
 
   @override
