@@ -33,13 +33,14 @@ class SpotifyApi {
     };
     final encoded = body == null ? null : jsonEncode(body);
     final http.Response res;
-    switch (method) {
-      case 'PUT':
-        res = await http.put(uri, headers: headers, body: encoded);
-      case 'POST':
-        res = await http.post(uri, headers: headers, body: encoded);
-      default:
-        res = await http.get(uri, headers: headers);
+    try {
+      res = await switch (method) {
+        'PUT' => http.put(uri, headers: headers, body: encoded),
+        'POST' => http.post(uri, headers: headers, body: encoded),
+        _ => http.get(uri, headers: headers),
+      }.timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw SpotifyApiException(0, 'Spotify didn\'t answer. Check your connection.');
     }
     if (res.statusCode == 429 && attempt < 3) {
       final wait = int.tryParse(res.headers['retry-after'] ?? '') ?? 2;

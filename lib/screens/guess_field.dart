@@ -8,6 +8,9 @@ class GuessField extends StatefulWidget {
   final List<String> options;
   final bool done;
   final String? doneText;
+
+  /// Whether the locked answer was right (a wrong year guess locks too).
+  final bool correct;
   final bool enabled;
   final ValueChanged<String> onPick;
 
@@ -23,6 +26,7 @@ class GuessField extends StatefulWidget {
     required this.done,
     required this.onPick,
     this.doneText,
+    this.correct = true,
     this.enabled = true,
     this.unavailableText,
   });
@@ -66,7 +70,7 @@ class _GuessFieldState extends State<GuessField> {
             child: Text(widget.doneText ?? '',
                 style: TextStyle(color: cs.onPrimaryContainer, fontWeight: FontWeight.w600)),
           ),
-          Icon(Icons.check_circle, color: cs.onPrimaryContainer),
+          Icon(widget.correct ? Icons.check_circle : Icons.cancel, color: cs.onPrimaryContainer),
         ]),
       );
     }

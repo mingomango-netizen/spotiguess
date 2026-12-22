@@ -197,8 +197,11 @@ class PlaybackState {
     this.repeatState,
   });
 
-  /// Whether this is [t] playing. Unknown when nothing (or a local file) is
-  /// playing, so that counts as yes: only a clearly different song is a no.
+  /// Whether this is [t] playing. Unknown when nothing is playing, so that
+  /// counts as yes: only a clearly different song is a no. Spotify can write
+  /// a local file's address in different ways, so for those any local file
+  /// counts, but a song from Spotify's catalogue doesn't.
   bool isPlayingTrack(Track t) =>
-      t.isLocal || uri == null || uri == t.uri || linkedFromUri == t.uri;
+      uri == null || uri == t.uri || linkedFromUri == t.uri ||
+      (t.isLocal && !uri!.startsWith('spotify:track:'));
 }

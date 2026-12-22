@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:audioplayers/audioplayers.dart';
 
 import '../models.dart';
@@ -47,6 +49,7 @@ class SpotifyPlayer implements GamePlayer {
 class BuiltInPlayer implements GamePlayer {
   final _p = AudioPlayer();
   String? _uri;
+  int _seq = 0;
 
   @override
   String get hint => 'Check that the file or server is still reachable.';
@@ -55,14 +58,17 @@ class BuiltInPlayer implements GamePlayer {
   Future<void> play(Track t, PlaylistInfo from) async {
     final src = t.mediaUrl;
     if (src == null) throw Exception('This song has no file or stream address.');
+    final online = src.startsWith('http://') || src.startsWith('https://');
+    // A newer song (or the end of the game) can overtake one still loading.
+    final seq = ++_seq;
     _uri = t.uri;
     await _p.stop();
+    if (!online && !await File(src).exists()) throw Exception('The music file is missing.');
+    if (seq != _seq) return;
     await _p.setReleaseMode(ReleaseMode.loop);
-    if (src.startsWith('http://') || src.startsWith('https://')) {
-      await _p.play(UrlSource(src));
-    } else {
-      await _p.play(DeviceFileSource(src));
-    }
+    await _p.setSource(online ? UrlSource(src) : DeviceFileSource(src));
+    if (seq != _seq) return;
+    await _p.resume();
   }
 
   @override
@@ -88,6 +94,7 @@ class BuiltInPlayer implements GamePlayer {
 
   @override
   Future<void> dispose() async {
+    _seq++;
     await _p.stop();
     await _p.dispose();
   }

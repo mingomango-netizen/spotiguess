@@ -80,6 +80,10 @@ class SpotifyAuth {
     });
   }
 
+  /// The refresh in progress, shared by everyone who needs a token: Spotify
+  /// retires the old refresh token, so using it twice would log you out.
+  Future<void>? _refreshing;
+
   /// Returns a valid access token, refreshing it if needed.
   Future<String> accessToken() async {
     if (_accessToken != null &&
@@ -88,12 +92,14 @@ class SpotifyAuth {
       return _accessToken!;
     }
     if (_refreshToken == null) throw Exception('Not logged in.');
-    await _tokenRequest({
+    await (_refreshing ??= _tokenRequest({
       'grant_type': 'refresh_token',
       'refresh_token': _refreshToken!,
       'client_id': clientId!,
-    });
-    return _accessToken!;
+    }).whenComplete(() => _refreshing = null));
+    final token = _accessToken;
+    if (token == null) throw Exception('Not logged in.');
+    return token;
   }
 
   Future<void> logout() async {
@@ -111,9 +117,18 @@ class SpotifyAuth {
       Uri.https('accounts.spotify.com', '/api/token'),
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: body,
-    );
+    ).timeout(const Duration(seconds: 15),
+        onTimeout: () => throw Exception('Spotify didn\'t answer. Check your connection.'));
+    final refreshing = body['grant_type'] == 'refresh_token';
+    // Logged out (or in again) while waiting: this answer is out of date.
+    if (refreshing && body['refresh_token'] != _refreshToken) return;
     if (res.statusCode != 200) {
-      if (body['grant_type'] == 'refresh_token') await logout();
+      // Only "invalid_grant" means the login itself is no longer valid.
+      // Anything else (e.g. an outage) can work again in a moment.
+      if (refreshing && res.body.contains('invalid_grant')) {
+        await logout();
+        throw Exception('Your Spotify login has expired. Please log in again.');
+      }
       throw Exception('Spotify login failed (${res.statusCode}): ${res.body}');
     }
     final j = jsonDecode(res.body) as Map<String, dynamic>;

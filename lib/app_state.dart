@@ -213,11 +213,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> afterLogin() async {
+    await Future.wait([_loadUserName(), if (sourceReady) loadPlaylists(), loadDevices()]);
+  }
+
+  Future<void> _loadUserName() async {
     try {
       userName = await api.displayName();
     } catch (_) {}
     notifyListeners();
-    await Future.wait([if (source == SourceKind.spotify) loadPlaylists(), loadDevices()]);
   }
 
   Future<void> logout() async {

@@ -39,6 +39,7 @@ dependencies:
   http: ^1.6.0
   shared_preferences: ^2.5.6
   crypto: ^3.0.8
+  clock: ^1.1.2
   provider: ^6.1.5+1
   wakelock_plus: ^1.8.2
   android_intent_plus: ^6.1.0

@@ -34,18 +34,23 @@ class SubsonicSource {
     var u = serverUrl.trim();
     if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'https://$u';
     u = u.replaceAll(RegExp(r'/+$'), '');
-    url = u;
-    user = username.trim();
-    _password = password;
-    _plainAuth = false;
+    // Try the login on a separate copy, so a failed one is never kept.
+    final probe = SubsonicSource()
+      ..url = u
+      ..user = username.trim()
+      .._password = password;
     try {
-      await _get('ping');
+      await probe._get('ping');
     } on SubsonicException catch (e) {
       // 41 = token login not supported (e.g. Nextcloud Music): use the other form.
       if (e.code != 41 && e.code != 40) rethrow;
-      _plainAuth = true;
-      await _get('ping');
+      probe._plainAuth = true;
+      await probe._get('ping');
     }
+    url = probe.url;
+    user = probe.user;
+    _password = probe._password;
+    _plainAuth = probe._plainAuth;
     final p = await SharedPreferences.getInstance();
     await p.setString('subsonic_url', url!);
     await p.setString('subsonic_user', user!);
